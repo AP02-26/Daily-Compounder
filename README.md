@@ -52,6 +52,9 @@ Every time the GitHub job saves a new edition, Vercel republishes the site autom
 
 ---
 
+## If GitHub Actions won't run
+The site also works **without GitHub Actions**. When the saved edition is missing or more than 4 hours old, the page asks Vercel's `/api/edition` function to build one. Vercel caches it for 3 hours and refreshes it in the background, so most visits are instant. This only needs `GEMINI_API_KEY` set in **Vercel → Project → Settings → Environment Variables**. (GitHub Actions adds the daily archive; it's optional.)
+
 ## Troubleshooting
 - **Open `/#/status` on your site.** It lists every feed and whether it worked, plus any AI errors.
 - **A feed keeps failing:** edit `config/feeds.mjs` on GitHub (pencil icon) and replace or delete that line.

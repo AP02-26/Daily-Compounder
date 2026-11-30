@@ -8,6 +8,9 @@
     },
     "api/markets.js": {
       "maxDuration": 20
+    },
+    "api/edition.js": {
+      "maxDuration": 60
     }
   },
   "headers": [
