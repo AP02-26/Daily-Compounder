@@ -116,9 +116,17 @@ async function getJSON(url, timeout = 15000) {
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
 }
+// Uses the GitHub-built file when it's fresh; otherwise asks Vercel to build (or serve its cached) edition.
 async function loadEdition() {
-  try { S.edition = await getJSON("/data/edition.json?t=" + Date.now()); }
-  catch { S.edition = null; }
+  let file = null, live = null;
+  try { file = await getJSON("/data/edition.json?t=" + Date.now()); } catch {}
+  const fresh = (ed) => ed && !ed.sample && Date.now() - new Date(ed.generatedAt) < 4 * 36e5;
+  if (!fresh(file)) {
+    if (!file || file.sample) app.innerHTML = `<div class="loading">Building today's edition… the first visit after a few hours can take up to a minute.</div>`;
+    try { live = await getJSON("/api/edition", 70000); } catch {}
+  }
+  const newer = (a, b) => (!b ? a : !a ? b : new Date(a.generatedAt) >= new Date(b.generatedAt) ? a : b);
+  S.edition = live && !live.error ? newer(live, file && !file.sample ? file : null) : file;
   const f = LS.get("fresh", null);
   S.fresh = f && S.edition && f.base === S.edition.generatedAt ? f : null;
 }
