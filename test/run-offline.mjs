@@ -145,6 +145,23 @@ const e10 = await buildEdition({ mode: "news", prev: e9, deadline: Date.now() + 
 check("…while daytime refreshes stay on the free key and Flash-Lite", e10.models.every((m) => /lite/.test(m)) && sim.keys.every((k) => k.startsWith("test-key:")), sim.keys.slice(0, 2).join(", "));
 delete process.env.GEMINI_DEEP_MODEL; delete process.env.GEMINI_PAID_API_KEY;
 
+// 14. Live-site fixes: Bing links, entity-heavy feeds, PE stories routed from general feeds.
+const { parseFeed } = await import("../lib/feeds.mjs");
+const { rankCandidates } = await import("../lib/rank.mjs");
+const { SECTION_RULES } = await import("../config/feeds.mjs");
+const bingXml = `<?xml version="1.0"?><rss version="2.0" xmlns:News="https://www.bing.com/news/search?q=x&amp;format=rss"><channel><item><title>KKR buys stake in hospital chain</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;aid=&amp;tid=abc&amp;url=https%3a%2f%2fexample.com%2fkkr-deal&amp;c=123&amp;mkt=en-in</link><description>The PE firm will invest Rs 2,000 crore.</description><pubDate>${new Date().toUTCString()}</pubDate><News:Source>Mint</News:Source></item></channel></rss>`;
+const bi = parseFeed(bingXml, { id: "bn-test", name: "Bing News", section: "pe", url: "https://www.bing.com/news/search?q=x&format=rss" });
+check("Bing News links unwrapped to the publisher, source kept", bi.length === 1 && bi[0].link === "https://example.com/kkr-deal" && bi[0].source === "Mint", JSON.stringify(bi[0] && { link: bi[0].link, source: bi[0].source }));
+const heavy = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">${Array.from({ length: 40 }, (_, i) => `<entry><title>Post ${i} &amp; more</title><link href="https://example.com/${i}"/><updated>2026-12-19T10:00:00Z</updated><content type="html">${"&lt;p&gt;a &amp;amp; b&lt;/p&gt;".repeat(30)}</content></entry>`).join("")}</feed>`;
+let heavyOk = false; try { heavyOk = parseFeed(heavy, { id: "h", name: "Blog", section: "ai", url: "https://example.com/atom" }).length === 40; } catch (e) { console.log("   ", e.message); }
+check("entity-heavy blog feeds (2,000+ entities) parse", heavyOk);
+const recent = new Date().toISOString();
+const rk = rankCandidates([
+  { title: "Blackstone to acquire majority stake in Pune IT park operator", link: "https://example.com/a", snippet: "", source: "Mint", section: "business", tier: 2, published: recent },
+  { title: "Infosys Q3 revenue rises 6%", link: "https://example.com/b", snippet: "", source: "Mint", section: "business", tier: 2, published: recent },
+], { rules: SECTION_RULES });
+check("clear PE stories from business feeds go to the PE Desk", rk.pe?.length === 1 && rk.business?.length === 1 && rk.pe[0].link === "https://example.com/a");
+
 clearInterval(keepAlive);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

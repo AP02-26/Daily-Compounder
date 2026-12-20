@@ -74,7 +74,7 @@ const STORIES = {
 
 function rss(items, feed) {
   const g = feed.url.includes("news.google.com");
-  return `<?xml version="1.0"?><rss version="2.0"><channel><title>${feed.name}</title>${items.map(([t, d], i) => `<item><title><![CDATA[${t}${g ? " - " + feed.name : ""}]]></title><link>https://example.com/${feed.section}/${encodeURIComponent(t.slice(0, 40).replace(/\s+/g, "-").toLowerCase())}</link><pubDate>${H(1 + i * 1.5)}</pubDate>${g ? `<source url="https://example.com">${feed.name}</source>` : `<description><![CDATA[${d.split(".")[0]}.]]></description>`}</item>`).join("")}</channel></rss>`;
+  return `<?xml version="1.0"?><rss version="2.0"><channel><title>${feed.name}</title>${items.map(([t, d], i) => `<item><title><![CDATA[${t}${g ? " - " + feed.name : ""}]]></title><link>https://example.com/${feed.section}/${encodeURIComponent(t.slice(0, 40).replace(/\s+/g, "-").toLowerCase())}</link><pubDate>${H(1 + i * 1.5)}</pubDate>${g ? `<source url="https://example.com">${feed.name}</source>` : `<description><![CDATA[${/bing\.com/.test(feed.url) ? d.slice(0, 45) + "…" : d.split(".")[0] + "."}]]></description>`}</item>`).join("")}</channel></rss>`;
 }
 const feedItems = (feed) => {
   const all = STORIES[feed.section] || [];

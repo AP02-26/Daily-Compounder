@@ -7,6 +7,11 @@
 const gnews = (q) =>
   `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
 
+// Bing News search as RSS. Used alongside Google News, which often blocks cloud servers.
+// interval "7" = past 24 hours, "8" = past week; results sorted newest first.
+const bing = (q, interval = "7") =>
+  `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&qft=${encodeURIComponent(`sortbydate="1" interval="${interval}"`)}&format=rss&setmkt=en-IN&count=30`;
+
 export const SECTION_RULES = {
   business: { maxAgeH: 36 },
   policy: { maxAgeH: 36 },
@@ -39,10 +44,10 @@ export const FEEDS = [
   { id: "mint-politics", name: "Mint", section: "policy", tier: 2, url: "https://www.livemint.com/rss/politics" },
   { id: "et-policy", name: "Economic Times", section: "policy", tier: 3, url: "https://economictimes.indiatimes.com/news/economy/policy/rssfeeds/1106944246.cms" },
   { id: "gn-policy", name: "Google News", section: "policy", tier: 1, url: gnews("India (cabinet OR GST OR tariff OR SEBI OR RBI OR budget OR policy OR regulation) business when:1d") },
+  { id: "bn-policy", name: "Bing News", section: "policy", tier: 1, url: bing("India government OR RBI OR SEBI OR GST policy business") },
 
   // ---------- Startups, VC, M&A ----------
   { id: "inc42", name: "Inc42", section: "vc", tier: 3, url: "https://inc42.com/feed/" },
-  { id: "entrackr", name: "Entrackr", section: "vc", tier: 3, url: "https://entrackr.com/feed/" },
   { id: "yourstory", name: "YourStory", section: "vc", tier: 2, url: "https://yourstory.com/feed" },
   { id: "et-startups", name: "ET Tech", section: "vc", tier: 3, url: "https://economictimes.indiatimes.com/tech/startups/rssfeeds/78570540.cms" },
   { id: "tc-venture", name: "TechCrunch", section: "vc", tier: 2, url: "https://techcrunch.com/category/venture/feed/" },
@@ -54,13 +59,19 @@ export const FEEDS = [
 
   { id: "gn-inc42", name: "Inc42", section: "vc", tier: 1, url: gnews("site:inc42.com funding when:2d") },
   { id: "gn-entrackr", name: "Entrackr", section: "vc", tier: 1, url: gnews("site:entrackr.com when:2d") },
+  { id: "bn-funding", name: "Bing News", section: "vc", tier: 1, url: bing("India startup raises funding Series OR seed", "8") },
+  { id: "bn-ma", name: "Bing News", section: "vc", tier: 1, url: bing("India startup acquires OR acquisition", "8") },
+  { id: "bn-entrackr", name: "Entrackr", section: "vc", tier: 3, url: bing("site:entrackr.com", "8") },
 
   // ---------- Private equity (India + global) ----------
-  { id: "vccircle", name: "VCCircle", section: "pe", tier: 3, url: "https://www.vccircle.com/rss/feed" },
   { id: "gn-pe-india", name: "Google News", section: "pe", tier: 2, url: gnews("India \"private equity\" (stake OR buyout OR acquires OR invests OR exit OR \"block deal\") when:3d") },
   { id: "gn-pe-firms", name: "Google News", section: "pe", tier: 2, url: gnews("(Blackstone OR KKR OR Carlyle OR \"Bain Capital\" OR TPG OR \"Warburg Pincus\" OR ChrysCapital OR Kedaara OR \"Multiples Alternate\" OR \"True North\" OR Temasek OR \"Advent International\" OR EQT) India when:3d") },
   { id: "gn-pe-funds", name: "Google News", section: "pe", tier: 1, url: gnews("\"private equity\" (\"final close\" OR fundraise OR \"continuation fund\" OR secondaries OR \"private credit\") when:3d") },
   { id: "gn-pe-global", name: "Google News", section: "pe", tier: 1, url: gnews("\"private equity\" (buyout OR \"take-private\" OR \"agreed to acquire\") when:2d") },
+  { id: "bn-pe-india", name: "Bing News", section: "pe", tier: 2, url: bing('India "private equity" stake OR buyout OR exit', "8") },
+  { id: "bn-pe-firms", name: "Bing News", section: "pe", tier: 2, url: bing("Blackstone OR KKR OR Carlyle OR ChrysCapital OR Kedaara OR \"Warburg Pincus\" OR TPG India", "8") },
+  { id: "bn-pe-funds", name: "Bing News", section: "pe", tier: 1, url: bing('"private equity" fund close OR "private credit" India', "8") },
+  { id: "bn-vccircle", name: "VCCircle", section: "pe", tier: 3, url: bing("site:vccircle.com", "8") },
 
   // ---------- Global ----------
   { id: "bbc-business", name: "BBC", section: "global", tier: 3, url: "https://feeds.bbci.co.uk/news/business/rss.xml" },
