@@ -155,8 +155,11 @@ async function loadEdition({ poll = false } = {}) {
   if (r.empty) { S.edition = null; return false; }
   delete r._meta;
   const changed = !S.edition || S.edition.generatedAt !== r.generatedAt;
+  // A separate X Studio run updates the drafts without changing the edition's timestamp.
+  const xChanged = !changed && (S.edition?.xstudio?.generatedAt || null) !== (r.xstudio?.generatedAt || null);
   if (changed) { markNew(r); S.edition = r; }
-  return changed;
+  else if (xChanged) S.edition = r;
+  return changed ? true : xChanged ? "x" : false;
 }
 function startPolling() {
   if (S.polling) return;
@@ -169,7 +172,7 @@ function startPolling() {
       if (changed) {
         stopPolling();
         const n = before ? [...S.newLinks].length : 0;
-        toast(before ? (n ? `Updated: ${n} new stor${n === 1 ? "y" : "ies"} (marked NEW)` : "Updated with the latest edition") : "Today's edition is ready");
+        toast(changed === "x" ? (S.edition.xstudio?.posts?.length ? "Today's X Studio drafts are ready" : "X Studio drafts will be retried shortly") : before ? (n ? `Updated: ${n} new stor${n === 1 ? "y" : "ies"} (marked NEW)` : "Updated with the latest edition") : "Today's edition is ready");
         renderHeader(); route(); return;
       }
       if (!S.meta.refreshing) {
@@ -189,9 +192,9 @@ function renderRefreshBar() {
   const bar = $("#refreshBar");
   if (!S.polling) { bar.hidden = true; return; }
   const s = Math.round((Date.now() - S.pollStart) / 1000);
-  const deep = S.meta?.refreshMode === "deep";
+  const mode = S.meta?.refreshMode;
   bar.hidden = false;
-  bar.innerHTML = `<span class="spin"></span> ${deep ? "Preparing today's full edition (analysis, desks and X Studio drafts). This takes 2–4 minutes" : "Fetching the latest stories and rewriting them. About a minute"} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} — you can keep reading.`;
+  bar.innerHTML = `<span class="spin"></span> ${mode === "deep" ? "Preparing today's full edition (analysis, desks and X Studio drafts). This takes 2–4 minutes" : mode === "x" ? "Writing today's X Studio drafts. This takes 2–4 minutes" : "Fetching the latest stories and rewriting them. About a minute"} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} — you can keep reading.`;
   setUpdateBtn(true);
 }
 function setUpdateBtn(busy) {
@@ -473,6 +476,7 @@ function viewX(ed, cat) {
   const active = cats.includes(cat) ? cat : "all";
   const shown = active === "all" ? cats : [active];
   const body = posts.length ? shown.filter((c) => counts[c]).map((c) => `<section class="xcat" id="cat-${c}"><div class="xcat-h"><h3>${esc(CATEGORY_INFO[c].label)}</h3><p>${esc(CATEGORY_INFO[c].tip)}</p></div><div class="xgrid">${posts.filter((p) => p.category === c).map((p) => postCard(p, ed)).join("")}</div></section>`).join("")
+    : ed.xstudio?.pending ? `<div class="empty"><b>Today's drafts are being written.</b><br>They're prepared in a separate step after the morning news and usually appear within a few minutes. If they don't, tap <b>Update now</b>.</div>`
     : `<div class="empty"><b>No drafts yet today.</b><br>Drafts are written with the morning edition (around 6:30 am). If it's later than that, tap <b>Update now</b>.</div>`;
   return `<div class="grid g-2-1" style="align-items:end"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Post drafts built from today's edition. Read them for the idea and the structure, then post in your own words. ${ed.xstudio?.generatedAt ? `Written ${fmtTime(ed.xstudio.generatedAt)}.` : ""}</p></div>
       <div class="banner info small" style="margin:0"><b>Rule:</b> no investment advice, ever. Talk about businesses, deals and ideas, never about what to buy or sell. Check facts against the linked source before posting.</div></div>

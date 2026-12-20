@@ -1,6 +1,6 @@
 // GET /api/status -> health check for the Sources & status page. Shows which keys are set (never their values).
 import { readJSON, storeMode, PATHS } from "../lib/store.mjs";
-import { RULES, lockActive, needsDeep } from "../lib/refresh.mjs";
+import { RULES, lockActive, needsDeep, needsX } from "../lib/refresh.mjs";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -11,7 +11,7 @@ export default async function handler(req, res) {
   };
   try {
     const [latest, lock] = await Promise.all([readJSON(PATHS.latest), readJSON(PATHS.lock)]);
-    out.lock = lock; out.refreshing = lockActive(lock, latest); out.morningDue = needsDeep(latest);
+    out.lock = lock; out.refreshing = lockActive(lock, latest); out.morningDue = needsDeep(latest); out.xStudioDue = needsX(latest);
     if (latest) {
       out.edition = { generatedAt: latest.generatedAt, day: latest.day || latest.istDay, mode: latest.mode, deepAt: latest.deepAt, models: latest.models, notes: latest.notes, buildSeconds: latest.buildSeconds, usage: latest.usage, counts: latest.counts, enriched: latest.enriched, xPosts: latest.xstudio?.posts?.length || 0 };
       out.feedHealth = latest.feedHealth;

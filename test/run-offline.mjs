@@ -9,6 +9,7 @@ const { default: statusApi } = await import("../api/status.js");
 const { default: archiveApi } = await import("../api/archive.js");
 const { readJSON, writeJSON, PATHS } = await import("../lib/store.mjs");
 const { buildEdition } = await import("../lib/edition.mjs");
+const { maybeRefresh, needsX } = await import("../lib/refresh.mjs");
 
 const keepAlive = setInterval(() => {}, 1000);
 let pass = 0, fail = 0;
@@ -73,7 +74,7 @@ check("poll endpoint never cached", r.headers["Cache-Control"] === "no-store");
 
 // 5. Flash daily quota exhausted: morning build falls back to Flash-Lite instead of failing.
 sim.gemini = "flash-quota"; sim.calls.length = 0;
-let e3 = await buildEdition({ mode: "deep", prev: null, deadline: Date.now() + 120000 });
+let e3 = await buildEdition({ mode: "deep", prev: null, deadline: Date.now() + 275000 });
 check("Flash out of quota → deep build still completes on Flash-Lite", e3.aiUsed && e3.models.every((m) => /lite/.test(m)) && e3.xstudio.posts.length === 33, e3.models.join(", "));
 check("exhausted models remembered (later calls skip them)", e3.usage.exhausted.length >= 1 && sim.calls.filter((m) => !/lite/.test(m)).length <= 12, `rejected flash calls: ${sim.calls.filter((m) => !/lite/.test(m)).length}, exhausted: ${e3.usage.exhausted.join(", ")}`);
 
@@ -121,6 +122,20 @@ r = await call(archiveApi, "/api/archive");
 check("yesterday archived", r.json.days.includes("2026-12-19"), JSON.stringify(r.json));
 r = await call(archiveApi, "/api/archive?day=2026-12-19");
 check("archived day readable", r.code === 200 && r.json.day === "2026-12-19");
+
+// 9b. Slow AI morning: X Studio is left for a separate run (own time budget), which then fills it in.
+sim.gemini = "ok";
+const slow = await buildEdition({ mode: "deep", prev: ed6, deadline: Date.now() + 100000 });
+check("slow morning: news saved, X Studio deferred instead of timing out", slow.xstudio.pending === true && !slow.xstudio.posts.length && slow.business.length >= 5, slow.notes.find((n) => /X Studio/.test(n)));
+await writeJSON(PATHS.latest, slow); mem.delete(PATHS.lock);
+check("…the site knows X Studio is still due", needsX(slow));
+const rx = await maybeRefresh({ reason: "chain", background: false });
+const afterX = await readJSON(PATHS.latest);
+const lockX = await readJSON(PATHS.lock);
+check("separate X Studio run writes the drafts, keeps the news", rx.mode === "x" && afterX.xstudio.posts.length === 33 && afterX.generatedAt === slow.generatedAt && afterX.business.length === slow.business.length, `${rx.status}, ${afterX.xstudio.posts.length} drafts`);
+check("…and marks itself finished (no lingering 'updating')", !!lockX?.doneAt && lockX.ok === true);
+check("…and isn't repeated once drafts exist", (await maybeRefresh({ reason: "chain", background: false })).status === "fresh");
+check("X Studio retries stop after 3 attempts", !needsX({ ...slow, xstudio: { posts: [], attempts: 3 } }));
 
 // 10. Status endpoint
 r = await call(statusApi, "/api/status");
