@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>The Daily Compounder</title>
-  <meta name="description" content="A daily brief on Indian business, startups & VC, high-impact policy, markets and AI skills." />
+  <meta name="description" content="A daily brief on Indian business, startups, VC and PE, high-impact policy, markets, AI skills and X post ideas." />
   <meta name="theme-color" content="#121417" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
@@ -28,7 +28,7 @@
       </div>
       <div class="mast-actions">
         <div class="updated" id="updated"></div>
-        <button class="btn-update" id="btnUpdate" title="Fetch stories published since this edition">
+        <button class="btn-update" id="btnUpdate" title="Rebuild the edition with everything published so far">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
           <span>Update now</span>
         </button>
@@ -41,7 +41,9 @@
     <nav class="nav" id="nav">
       <a href="#/today" data-route="today">Today</a>
       <a href="#/vc" data-route="vc"><i class="dot vio"></i>VC Desk</a>
+      <a href="#/pe" data-route="pe"><i class="dot navy"></i>PE Desk</a>
       <a href="#/news" data-route="news"><i class="dot sat"></i>News</a>
+      <a href="#/x" data-route="x"><i class="dot ink"></i>X Studio</a>
       <a href="#/academy" data-route="academy"><i class="dot teal"></i>Academy</a>
       <a href="#/skills" data-route="skills"><i class="dot olive"></i>Skill Lab</a>
       <a href="#/saved" data-route="saved">Saved</a>
@@ -49,10 +51,11 @@
     </nav>
   </header>
 
+  <div id="refreshBar" class="refresh-bar" hidden></div>
   <main id="app" class="app" tabindex="-1"><div class="loading">Loading today's edition…</div></main>
 
   <footer class="foot">
-    <div>Summaries are written by AI from headlines and short excerpts, in its own words. Always read the original for details. Market data delayed and indicative.</div>
+    <div>Summaries are written by AI from headlines and short publisher synopses, in its own words. Read the original for details. Market data is delayed and indicative. Nothing here is investment advice.</div>
     <div><a href="#/status">Sources &amp; status</a> · <a href="#/about">How this works</a> · Tip: double-click any word to look it up</div>
   </footer>
 
@@ -67,7 +70,7 @@
       <label>Your current Skill Lab level
         <select id="setLevel"><option value="1">1 · Power prompting</option><option value="2">2 · Skills</option><option value="3">3 · Connectors &amp; MCP</option><option value="4">4 · Agents on the web</option><option value="5">5 · APIs &amp; automation</option></select>
       </label>
-      <label class="row"><input type="checkbox" id="setAuto" /> Check for new stories automatically when I open the site</label>
+      <label>Your X handle (printed on post graphics)<input id="setHandle" maxlength="30" placeholder="@yourhandle" /></label>
       <p class="muted small">Everything you save, read or complete is stored only in this browser. Sharing the link doesn't share your progress.</p>
       <div class="dlg-actions">
         <button value="reset" class="btn ghost" id="btnReset" type="button">Reset my progress</button>
@@ -77,5 +80,14 @@
   </dialog>
 
   <script type="module" src="/app.js"></script>
+  <script>
+    // Safety net: if the app script fails to start (old browser, network error), say so instead of loading forever.
+    setTimeout(function () {
+      if (window.__dcBooted) return;
+      var el = document.getElementById("app");
+      if (el) el.innerHTML = '<div class="empty"><b>The page couldn\'t start.</b><br>Please refresh. If it keeps happening, update your browser or open <a href="/api/status">/api/status</a> and share it.</div>';
+    }, 12000);
+  </script>
+  <noscript><div class="empty" style="margin:20px">This site needs JavaScript turned on.</div></noscript>
 </body>
 </html>

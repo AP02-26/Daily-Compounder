@@ -6,7 +6,7 @@ export const TRACKS = [
   { id: "vc", title: "How venture capital works", blurb: "The machine behind every funding headline." },
   { id: "metrics", title: "Startup metrics & valuation", blurb: "The numbers investors actually look at." },
   { id: "india", title: "The Indian ecosystem", blurb: "Funds, rules and exits specific to India." },
-  { id: "pe", title: "Private equity & exits", blurb: "Control deals, leverage and how money comes back." },
+  { id: "pe", title: "Private equity", blurb: "Deal process, valuation, LBOs, debt, value creation, waterfalls and exits." },
   { id: "intern", title: "The VC intern playbook", blurb: "What to actually do in the job." },
 ];
 
@@ -563,6 +563,305 @@ Conflicts of interest in GP-led deals (the GP is on both sides), and the discoun
     tryThis: "When a funding headline mentions a 'secondary component', note who sold and at what price versus the primary.",
     quiz: { q: "In a continuation fund deal, the GP…", options: ["Shuts down the old fund early", "Moves portfolio companies into a new vehicle it also manages", "Sells the management company", "Lists the fund on an exchange"], answer: 1, explain: "Continuation vehicles let a GP keep holding assets beyond the original fund's life, with LPs choosing to sell or roll." },
     further: ["continuation fund GP-led secondary explained", "LP secondaries discount NAV", "secondary transactions Indian startups"],
+  },
+
+  // ───────────── TRACK: PRIVATE EQUITY (deep dive) ─────────────
+  {
+    id: "pe-deal-process", track: "pe", title: "How a PE deal actually happens, step by step", mins: 7,
+    summary: "From a teaser in the inbox to signing and closing: the stages, the documents and where deals die.",
+    body: `Most mid-to-large PE deals in India run as an **auction** managed by an investment bank, though many are also negotiated one-on-one ("bilateral" or "proprietary" deals).
+
+### The stages
+1. **Teaser and NDA.** A one-page anonymous summary goes to potential buyers. Interested funds sign a non-disclosure agreement.
+2. **CIM (information memorandum).** A detailed book on the business, its market and financials.
+3. **IOI / non-binding offer.** Funds submit an indicative valuation range and key assumptions. The seller shortlists.
+4. **Management presentations and data room.** Shortlisted funds meet management and access a virtual data room.
+5. **Due diligence.** Financial, commercial, legal, tax, technology and ESG work by advisors (next lesson).
+6. **Binding offer.** A firm price, structure, financing and a marked-up draft of the documents.
+7. **Signing.** In India usually a **Share Purchase Agreement (SPA)** or **Share Subscription Agreement (SSA)** plus a **Shareholders' Agreement (SHA)**.
+8. **Conditions precedent and closing.** Regulatory approvals (for example CCI if competition thresholds are crossed, sectoral regulators), lender consents, then money moves.
+9. **Day 1 and the 100-day plan.** Board, reporting, quick wins.
+
+### Two ways to fix the price
+- **Locked box:** price is fixed on a past balance sheet date; the seller promises no "leakage" (cash taken out) after it. Simple, seller-friendly.
+- **Completion accounts:** price is adjusted after closing for actual net debt and working capital. More accurate, more disputes.
+
+### Where deals die
+Valuation gaps, diligence surprises (tax, related-party dealings, revenue quality), promoter reluctance to give up control rights, and financing falling through.`,
+    terms: ["NDA", "CIM", "IOI", "data room", "SPA", "SHA", "locked box", "completion accounts", "conditions precedent"],
+    tryThis: "Pick today's PE deal of the day and write which stage of this process the news reflects, and what the next step would be.",
+    quiz: { q: "In a locked-box deal, the seller mainly promises that…", options: ["The price will be adjusted after closing", "No value leaks out of the company after the locked-box date", "The buyer can walk away anytime", "Management will stay for 10 years"], answer: 1, explain: "Locked-box pricing is fixed on a past date, so the key protection is a promise of no leakage (dividends, fees, asset transfers) after that date." },
+    further: ["private equity auction process stages", "locked box vs completion accounts", "share purchase agreement India private equity"],
+  },
+  {
+    id: "pe-valuation", track: "pe", title: "How PE funds value a company", mins: 7,
+    summary: "EV/EBITDA, comparables, DCF and the LBO lens: what a fund can pay and still hit its return.",
+    body: `### Enterprise value vs equity value
+**Enterprise value (EV)** is the value of the whole business. **Equity value** = EV − net debt. PE funds negotiate on EV and then work out what is left for shareholders.
+
+### 1. Trading comparables
+Look at listed peers' **EV/EBITDA** (and EV/Revenue, P/E). If similar listed companies trade at 12–15x EBITDA, a private target will usually be priced around that range, often with a discount for size and illiquidity, or a premium for control.
+
+### 2. Transaction comparables
+What buyers paid for similar companies in past deals. These include a **control premium**, so they often sit above trading multiples.
+
+### 3. DCF
+Forecast free cash flows, discount at the cost of capital (WACC), add a terminal value. Useful for stable businesses, but sensitive: a 1% change in the discount rate or terminal growth can move value a lot.
+
+### 4. The LBO lens (the PE-specific one)
+Work backwards from the return the fund needs:
+- Target IRR of 20–25% over ~5 years means roughly **2.5–3x MOIC**.
+- Project exit EBITDA and an exit multiple, subtract expected net debt at exit, and solve for the maximum entry price that still delivers the target.
+
+**Illustrative example:** exit EBITDA ₹200 crore × 10x = ₹2,000 crore EV; net debt at exit ₹300 crore → equity ₹1,700 crore. For 3x, equity cheque today can be at most about ₹567 crore. With ₹500 crore of debt at entry, the fund can offer an EV of about ₹1,067 crore.
+
+### What drives the multiple
+Growth, margin stability, cash conversion, customer concentration, market position and how easy the business is to sell later.`,
+    terms: ["enterprise value", "EV/EBITDA", "trading comparables", "transaction comparables", "control premium", "DCF", "WACC"],
+    tryThis: "Redo the example with a 12x exit multiple and a 2.5x target. What is the maximum entry EV?",
+    quiz: { q: "Why do transaction comparables usually sit above trading comparables?", options: ["Brokers inflate them", "They include a premium paid for control", "They ignore debt", "They are always in dollars"], answer: 1, explain: "Buyers acquiring control pay a premium over the price of small minority stakes traded on exchanges." },
+    further: ["EV/EBITDA valuation private equity", "LBO analysis maximum purchase price", "Damodaran control premium"],
+  },
+  {
+    id: "pe-diligence", track: "pe", title: "Due diligence: what funds check before they sign", mins: 7,
+    summary: "Quality of earnings, working capital, legal and commercial checks, and the red flags that kill deals.",
+    body: `### Financial diligence and the QoE
+A **Quality of Earnings (QoE)** report asks: how real and repeatable is the profit? Advisors build an **adjusted (normalised) EBITDA** by removing one-offs (a lawsuit payout, a one-time consulting fee), adding back owner perks or related-party costs, and correcting accounting choices.
+
+Other key checks:
+- **Net debt:** not just loans. Includes debt-like items such as unpaid statutory dues, deferred payments to sellers, big customer advances.
+- **Working capital:** how much cash is tied up in inventory and receivables. Deals set a **normal working capital "peg"**; if the business is handed over with less, the price falls.
+- **Cash conversion:** does EBITDA turn into cash?
+
+### Commercial diligence
+Market size and growth, competitive position, customer interviews, pricing power, churn, and the realism of the management plan. Often done by consulting firms.
+
+### Legal, tax and regulatory
+Title to assets, licences, litigation, contracts with change-of-control clauses, tax disputes (common in India), employee and environmental compliance.
+
+### Other workstreams
+Technology and cybersecurity, ESG, management references and background checks.
+
+### Indian red flags
+- Large **related-party transactions** with the promoter's other companies.
+- Cash-heavy revenue or aggressive revenue recognition.
+- Pending tax demands and unresolved GST credit issues.
+- Key licences or land held personally by promoters.
+- Customer concentration (top 3 customers > 50% of revenue).
+
+Diligence findings usually become **price cuts, specific indemnities, escrows** or conditions in the SPA rather than walk-aways.`,
+    terms: ["quality of earnings", "normalised EBITDA", "net debt", "working capital peg", "related-party transactions", "indemnity", "escrow"],
+    tryThis: "For a listed company in today's news, open its annual report and find its related-party transactions note. Would it worry a PE buyer?",
+    quiz: { q: "A business is handed over with ₹20 crore less working capital than the agreed peg. Typically…", options: ["Nothing happens", "The price is reduced by about ₹20 crore", "The buyer pays ₹20 crore more", "The deal is cancelled automatically"], answer: 1, explain: "The peg protects the buyer from a seller squeezing working capital before closing; shortfalls usually reduce the price rupee for rupee." },
+    further: ["quality of earnings report explained", "working capital peg M&A", "related party transactions red flags India"],
+  },
+  {
+    id: "pe-debt", track: "pe", title: "Debt in buyouts: senior, mezzanine, covenants", mins: 7,
+    summary: "The layers of borrowing in an LBO, who lends them, and the rules that protect lenders.",
+    body: `### The capital stack (from safest to riskiest)
+1. **Senior secured debt:** term loans secured on the company's assets. Lowest interest, first to be repaid.
+2. **Second-lien / subordinated debt:** paid after senior lenders.
+3. **Mezzanine:** higher interest, often part paid in kind (added to the loan) and sometimes with warrants for equity upside.
+4. **Equity:** the PE fund's cheque. Last to be paid, all the upside.
+
+A **unitranche** loan combines senior and junior into one loan with a blended rate, popular with private credit funds because it is simple and quick.
+
+### How much debt?
+Measured as **leverage = debt ÷ EBITDA**. Stable, cash-generative businesses can carry more. Lenders also look at **interest cover** (EBITDA ÷ interest).
+
+### Covenants
+Promises the borrower makes to lenders, for example:
+- Maximum leverage (say, debt no more than 4x EBITDA).
+- Minimum interest cover.
+- Limits on more borrowing, dividends and asset sales.
+Breaching a covenant lets lenders renegotiate, charge more or take control. "**Covenant-lite**" loans have few maintenance tests.
+
+### The India angle
+Indian banks have traditionally faced tight limits on lending money to buy shares, so a lot of Indian buyout financing has come through **NCDs** (non-convertible debentures), NBFCs, offshore loans and **private credit** funds. The RBI has been revisiting these rules, so check the current position before assuming a structure.
+
+### Why it matters
+Debt boosts equity returns (see the LBO lesson) but adds fixed payments. In a downturn, too much leverage turns a decent business into a distressed one.`,
+    terms: ["senior debt", "mezzanine", "unitranche", "leverage", "interest cover", "covenants", "covenant-lite", "NCD", "private credit"],
+    tryThis: "If a company has EBITDA of ₹150 crore and lenders cap leverage at 3.5x, how much debt can it raise? (₹525 crore.)",
+    quiz: { q: "Which sits LAST in the repayment order if a buyout company fails?", options: ["Senior secured loan", "Mezzanine debt", "The PE fund's equity", "Second-lien debt"], answer: 2, explain: "Equity is paid only after every lender; that's why it earns the highest potential return." },
+    further: ["LBO capital structure senior mezzanine", "financial covenants leverage interest cover", "private credit India NCD acquisition financing"],
+  },
+  {
+    id: "pe-waterfall", track: "pe", title: "The distribution waterfall: who gets paid what", mins: 7,
+    summary: "Return of capital, the 8% hurdle, the GP catch-up and the 80/20 split, with a worked example.",
+    body: `When a fund sells investments, cash flows through a **waterfall** of steps.
+
+### The four tiers (typical buyout fund)
+1. **Return of capital:** LPs get back all the money they contributed.
+2. **Preferred return (hurdle):** LPs get a minimum return, commonly **8% a year**.
+3. **GP catch-up:** the GP receives most or all of the next profits until it has caught up to its 20% share of total profits so far.
+4. **80/20 split:** everything after that is split 80% to LPs and 20% to the GP (carried interest).
+
+### Worked example (illustrative, ignoring fees and compounding detail)
+LPs contributed ₹1,000 crore. The fund returns ₹1,600 crore, so profit = ₹600 crore.
+- Tier 1: ₹1,000 crore back to LPs.
+- Tier 2: hurdle, say ₹300 crore to LPs (approximate preferred return over the holding period).
+- Tier 3: GP catch-up until GP has 20% of profit so far. Total profit target split: 20% of ₹600 crore = ₹120 crore for the GP. With a 100% catch-up, the GP takes the next ₹75 crore (so that ₹75 ÷ ₹375 = 20%).
+- Tier 4: remaining ₹225 crore split 80/20: ₹180 crore to LPs, ₹45 crore to GP.
+GP total = ₹120 crore (20% of profit); LPs keep ₹1,480 crore.
+
+### European vs American waterfalls
+- **European (whole-fund):** carry only after LPs get back all contributed capital plus hurdle across the whole fund. LP-friendly; common in Europe and many Indian funds.
+- **American (deal-by-deal):** carry can be paid on each successful exit earlier. GP-friendly, usually with a **clawback**.
+
+### Clawback
+If the GP was paid too much carry early and later deals do badly, the clawback forces the GP to return the excess.`,
+    terms: ["distribution waterfall", "preferred return", "hurdle rate", "GP catch-up", "carried interest", "European waterfall", "American waterfall", "clawback"],
+    tryThis: "Redo the example if the fund returns only ₹1,250 crore and the hurdle is ₹300 crore. Does the GP earn any carry? (No: profit of ₹250 crore doesn't clear the hurdle.)",
+    quiz: { q: "In a European (whole-fund) waterfall, carry is paid…", options: ["On each profitable deal as it exits", "Only after LPs recover all contributed capital plus the hurdle", "Every year regardless of returns", "Before LPs get their capital back"], answer: 1, explain: "Whole-fund waterfalls make the GP wait until LPs are made whole across the entire fund." },
+    further: ["private equity distribution waterfall example", "GP catch-up explained", "European vs American waterfall carried interest"],
+  },
+  {
+    id: "pe-value-creation", track: "pe", title: "Value creation: the 100-day plan and beyond", mins: 7,
+    summary: "How PE owners actually make a company more valuable, and why buy-and-build works.",
+    body: `Paying a fair price is not enough; returns come from making the business worth more.
+
+### The main levers
+- **Revenue growth:** new geographies, channels, products, pricing discipline, better sales incentives.
+- **Margin expansion:** procurement savings, plant utilisation, automation, removing loss-making SKUs or customers.
+- **Buy-and-build:** buy a platform company, then bolt on smaller **add-on** acquisitions. Small companies trade at lower multiples, so buying them at, say, 7x and folding them into a platform valued at 12x creates value on day one (**multiple arbitrage**), plus cost synergies.
+- **Capital efficiency:** cut working capital, sell non-core assets, smarter capex.
+- **Governance and talent:** independent board members, a strong CFO, monthly MIS, a **management incentive plan (MIP)** so executives share in the upside.
+
+### The 100-day plan
+Agreed before or right after closing: key hires, reporting cadence, quick cost wins, a pricing review, and a list of initiatives with owners and targets.
+
+### The India flavour
+Many Indian targets are **promoter-run** family businesses. A big part of PE value creation is **professionalising** them: audit quality, systems, second-line management, cleaner related-party dealings. That alone can make the company more attractive to future buyers or IPO investors, supporting a higher exit multiple.
+
+### Value creation bridge
+Funds report how returns were made: EBITDA growth vs multiple expansion vs debt paydown. LPs increasingly want to see returns from operating improvements rather than just buying cheap and selling in a hot market.`,
+    terms: ["100-day plan", "buy-and-build", "add-on acquisition", "multiple arbitrage", "management incentive plan", "value creation bridge"],
+    tryThis: "For the PE deal of the day, list three levers the fund could pull, ranked by how much value they'd create.",
+    quiz: { q: "A platform valued at 12x EBITDA buys a ₹10 crore EBITDA add-on at 7x. Ignoring synergies, roughly how much value is created on paper?", options: ["₹10 crore", "₹50 crore", "₹70 crore", "₹120 crore"], answer: 1, explain: "Paid ₹70 crore (7x); now valued at ₹120 crore (12x) inside the platform: about ₹50 crore of multiple arbitrage." },
+    further: ["private equity value creation levers", "buy and build strategy multiple arbitrage", "100 day plan private equity"],
+  },
+  {
+    id: "pe-india-structures", track: "pe", title: "Indian PE deal structures and investor rights", mins: 7,
+    summary: "CCPS, CCDs, minority protections and how exits are written into the contract, within FEMA rules.",
+    body: `Because many Indian PE deals are **minority** investments in promoter-controlled companies, the contract does a lot of the work that control would do elsewhere.
+
+### Instruments
+- **CCPS (compulsorily convertible preference shares)** and **CCDs (compulsorily convertible debentures):** convert into equity later; widely used, including by foreign investors, because they count as equity under India's foreign investment rules.
+- **NCDs (non-convertible debentures):** debt; used in structured or credit deals.
+- Conversion ratios can be linked to performance (a **valuation ratchet**), within regulatory limits.
+
+### Minority protection rights
+- **Board seat(s)** and committee representation.
+- **Affirmative vote / reserved matters:** the investor must approve key decisions (budget, new borrowing, M&A, related-party deals, issuing shares).
+- **Information rights:** monthly MIS, audited accounts, access to management.
+- **Anti-dilution, pre-emption, ROFR/ROFO, tag-along.**
+
+### Exit rights (the heart of the negotiation)
+1. **IPO obligation:** the company tries to list within a set period.
+2. **Strategic sale / drag-along** if no IPO happens.
+3. **Buyback or put option** to the promoter as a last resort.
+
+### The FEMA guardrail
+For foreign investors, India's rules allow optionality clauses (put/call), but generally with a **minimum lock-in of one year** and **no assured return**: the exit must be at fair value under the pricing guidelines. So "guaranteed 18% return" puts are not enforceable for foreign investors.
+
+### Why it matters
+Many disputes between Indian promoters and PE funds have been about exit rights when IPOs didn't happen on time. Strong, realistic exit clauses are often worth more than a slightly higher valuation.`,
+    terms: ["CCPS", "CCD", "NCD", "affirmative vote", "reserved matters", "drag-along", "put option", "FEMA", "valuation ratchet"],
+    tryThis: "Read about any PE–promoter dispute in Indian news and identify which exit right was at the centre of it.",
+    quiz: { q: "Under India's foreign investment rules, a foreign PE investor's put option generally…", options: ["Can guarantee a fixed 20% return", "Must allow exit at fair value without an assured return, after a minimum lock-in", "Is completely banned", "Requires RBI approval for every deal"], answer: 1, explain: "Optionality clauses are allowed with a minimum one-year lock-in, at fair value, without assured returns." },
+    further: ["CCPS CCD private equity India structure", "FEMA optionality clause put option lock-in", "shareholders agreement reserved matters India"],
+  },
+  {
+    id: "pe-landscape", track: "pe", title: "Who's who in Indian private equity", mins: 6,
+    summary: "The domestic and global funds you'll keep seeing in PE news, and the deal types they prefer.",
+    body: `### Large global PE firms active in India
+Blackstone (one of the largest PE investors in India, across buyouts and real estate), KKR, Bain Capital, Carlyle, Warburg Pincus, TPG, Advent International, EQT, Brookfield (especially infrastructure and real estate) and Apollo/credit players.
+
+### Sovereign and pension investors
+Temasek, GIC, ADIA, CPP Investments, Ontario Teachers' and others invest directly and as co-investors alongside PE funds.
+
+### Home-grown PE firms
+ChrysCapital, Kedaara Capital, Multiples Alternate Asset Management, True North, Everstone, ICICI Venture, Kotak Alternate Assets, A91 Partners (growth), Motilal Oswal Alternates and others.
+
+### What they typically do
+- **Growth minority:** 10–30% stakes in profitable, fast-growing companies (very common in India).
+- **Control buyouts:** rising, as founders retire, conglomerates sell units and listed companies get carved out.
+- **PIPEs:** private investments in listed companies, sometimes via block deals or preferential allotments.
+- **Platform plays:** building a sector leader through acquisitions (healthcare, specialty chemicals, financial services).
+- **Credit and structured:** private credit funds lending to companies that can't or don't want to raise equity.
+
+### Sectors that attract PE in India
+Financial services and fintech-enabled lenders, healthcare (hospitals, diagnostics, pharma services), consumer, IT services and SaaS, specialty manufacturing, real estate and infrastructure (often via REITs and InvITs).
+
+### How to use this map
+When a deal appears: is it a control or minority deal? Is the buyer a specialist (sector fund) or generalist? Is a sovereign co-investing? These signals tell you about the price and the plan.`,
+    terms: ["growth minority", "control buyout", "PIPE", "co-investment", "carve-out", "REIT", "InvIT"],
+    tryThis: "Pick three firms above and note one Indian deal each from the last year (use the PE Desk archive).",
+    quiz: { q: "A PE fund buying 15% of a profitable, family-controlled company to fund its expansion is doing…", options: ["A control buyout", "A growth minority investment", "A carve-out", "A take-private"], answer: 1, explain: "A minority stake that funds growth, without control, is growth equity: the most common PE deal type in India." },
+    further: ["largest private equity investors in India", "Bain India Private Equity Report", "IVCA private equity report India"],
+  },
+  {
+    id: "pe-private-credit", track: "pe", title: "Private credit and special situations", mins: 6,
+    summary: "Why funds that lend (not just buy) are one of the fastest-growing parts of private markets.",
+    body: `**Private credit** means loans made by investment funds rather than banks. Globally it has grown into a multi-trillion-dollar market; in India it has grown quickly through SEBI-registered Category II AIFs and offshore funds.
+
+### Why borrowers use it
+- Speed and flexibility (bespoke repayment, fewer approvals).
+- Situations banks avoid: acquisition financing, promoter funding, real estate construction, companies with patchy histories.
+- No dilution of ownership, unlike raising equity.
+
+### Types of strategies
+- **Performing credit:** loans to healthy mid-sized companies, typically secured, with fixed or floating coupons.
+- **Structured credit / mezzanine:** higher-yield loans with equity-like features.
+- **Special situations / distressed:** lending to or buying debt of stressed companies, often around restructurings.
+- **Real estate credit:** funding construction and last-mile completion of housing projects.
+
+### The IBC connection
+The **Insolvency and Bankruptcy Code (2016)** gave creditors a time-bound process to resolve defaults. It created a market for buying stressed assets and for funds that specialise in distressed situations.
+
+### Returns and risks
+Private credit offers higher yields than bonds in exchange for illiquidity and credit risk. The key risks are defaults, weak security packages, concentration, and valuations that may lag reality because loans aren't traded.
+
+### Why VC/PE interns should care
+Many "funding" headlines are actually **debt** (venture debt, NCDs, structured loans). Reading the structure tells you whether a company is raising growth equity or bridging a cash gap.`,
+    terms: ["private credit", "performing credit", "special situations", "distressed debt", "IBC", "Category II AIF"],
+    tryThis: "Find one 'raises ₹X crore' headline this week that turns out to be debt. What does the structure suggest?",
+    quiz: { q: "Why might a profitable promoter-run company choose private credit over a PE equity round?", options: ["It's always cheaper than bank loans", "It avoids diluting ownership while getting flexible funding", "Regulators require it", "Credit funds take board control by default"], answer: 1, explain: "Debt keeps ownership intact; private credit adds flexibility that banks may not offer, at a higher cost." },
+    further: ["private credit India AIF growth", "special situations funds India IBC", "private credit vs bank loans explained"],
+  },
+  {
+    id: "pe-interview", track: "pe", title: "PE interviews: the paper LBO and classic questions", mins: 8,
+    summary: "How to do a 10-minute LBO on paper, what makes a good LBO candidate, and answers interviewers expect.",
+    body: `### The paper LBO (no Excel)
+Typical prompt: "Company with ₹100 crore EBITDA, bought at 8x with 5x debt. EBITDA grows 10% a year for 5 years, all free cash flow repays debt, exit at 8x. What's the IRR?"
+
+1. **Entry:** EV = 8 × 100 = ₹800 crore. Debt = 5 × 100 = ₹500 crore. Equity = ₹300 crore.
+2. **Exit EBITDA:** 100 × 1.1⁵ ≈ ₹161 crore. Exit EV = 8 × 161 ≈ ₹1,288 crore.
+3. **Debt paydown:** estimate cumulative free cash flow (say about ₹300 crore over 5 years, depending on the interest, tax and capex the interviewer gives you) → net debt at exit ≈ ₹200 crore.
+4. **Exit equity** ≈ 1,288 − 200 = ₹1,088 crore. MOIC ≈ 3.6x.
+5. **IRR:** use rules of thumb over 5 years: 2x ≈ 15%, 2.5x ≈ 20%, 3x ≈ 25%, 3.5–4x ≈ 28–32%. So roughly 29%.
+
+### Rules of thumb worth memorising
+- Doubling in 3 years ≈ 26% IRR; in 5 years ≈ 15%; in 7 years ≈ 10%.
+- Tripling in 5 years ≈ 25%.
+
+### What makes a good LBO candidate?
+Stable, predictable cash flows; low capex needs; strong market position; room to cut costs or grow; a solid management team; an asset base for security; and clear exit routes.
+
+### Classic questions
+- "Walk me through an LBO." (Entry, financing, operations and paydown, exit, returns.)
+- "What are the three sources of return?" (EBITDA growth, multiple expansion, deleveraging.)
+- "Why might a deal with higher leverage still be a bad idea?" (Fixed payments, covenant risk, less flexibility.)
+- "Pitch me a company you'd buy." Prepare one Indian example: thesis, value-creation plan, risks, exit route.
+- "Why PE and not VC/consulting?" Tie it to operating improvement and ownership.
+
+### Practise
+Use the PE Desk's deal of the day as interview prep: write a 5-line paper LBO with clearly stated assumptions.`,
+    terms: ["paper LBO", "MOIC", "IRR", "rule of 72", "deleveraging", "sources of return"],
+    tryThis: "Re-run the paper LBO with exit at 9x instead of 8x. How much does MOIC rise?",
+    quiz: { q: "Roughly what IRR does a 3x return over 5 years give?", options: ["15%", "20%", "25%", "35%"], answer: 2, explain: "3^(1/5) − 1 ≈ 24.6%, so about 25%." },
+    further: ["paper LBO example interview", "private equity interview questions India", "IRR rules of thumb private equity"],
   },
 
   // ───────────── TRACK: INTERN PLAYBOOK ─────────────

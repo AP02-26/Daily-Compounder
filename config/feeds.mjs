@@ -1,5 +1,5 @@
 // Every source the portal reads. Edit freely: add, remove or re-weight feeds.
-// section: business | policy | vc | global | ai | insider
+// section: business | policy | vc | pe | global | ai | insider
 // tier:    3 = flagship source, 2 = solid, 1 = filler (used to break ties)
 // maxAgeH: how old an item may be (hours) before it is ignored
 // A feed that fails is skipped and reported on the site's #/status page.
@@ -12,6 +12,7 @@ export const SECTION_RULES = {
   policy: { maxAgeH: 36 },
   global: { maxAgeH: 30 },
   vc: { maxAgeH: 48 },
+  pe: { maxAgeH: 72 },
   ai: { maxAgeH: 24 * 8 },
   insider: { maxAgeH: 24 * 30 },
 };
@@ -51,6 +52,16 @@ export const FEEDS = [
   { id: "gn-funds", name: "Google News", section: "vc", tier: 1, url: gnews("India venture capital fund (launches OR closes OR corpus) when:4d") },
   { id: "gn-ipo", name: "Google News", section: "vc", tier: 1, url: gnews("startup IPO India (DRHP OR listing) when:3d") },
 
+  { id: "gn-inc42", name: "Inc42", section: "vc", tier: 1, url: gnews("site:inc42.com funding when:2d") },
+  { id: "gn-entrackr", name: "Entrackr", section: "vc", tier: 1, url: gnews("site:entrackr.com when:2d") },
+
+  // ---------- Private equity (India + global) ----------
+  { id: "vccircle", name: "VCCircle", section: "pe", tier: 3, url: "https://www.vccircle.com/rss/feed" },
+  { id: "gn-pe-india", name: "Google News", section: "pe", tier: 2, url: gnews("India \"private equity\" (stake OR buyout OR acquires OR invests OR exit OR \"block deal\") when:3d") },
+  { id: "gn-pe-firms", name: "Google News", section: "pe", tier: 2, url: gnews("(Blackstone OR KKR OR Carlyle OR \"Bain Capital\" OR TPG OR \"Warburg Pincus\" OR ChrysCapital OR Kedaara OR \"Multiples Alternate\" OR \"True North\" OR Temasek OR \"Advent International\" OR EQT) India when:3d") },
+  { id: "gn-pe-funds", name: "Google News", section: "pe", tier: 1, url: gnews("\"private equity\" (\"final close\" OR fundraise OR \"continuation fund\" OR secondaries OR \"private credit\") when:3d") },
+  { id: "gn-pe-global", name: "Google News", section: "pe", tier: 1, url: gnews("\"private equity\" (buyout OR \"take-private\" OR \"agreed to acquire\") when:2d") },
+
   // ---------- Global ----------
   { id: "bbc-business", name: "BBC", section: "global", tier: 3, url: "https://feeds.bbci.co.uk/news/business/rss.xml" },
   { id: "cnbc-world", name: "CNBC", section: "global", tier: 2, url: "https://www.cnbc.com/id/100727362/device/rss/rss.html" },
@@ -77,10 +88,3 @@ export const FEEDS = [
   { id: "abovecrowd", name: "Above the Crowd", section: "insider", tier: 3, url: "https://abovethecrowd.com/feed/" },
 ];
 
-// Smaller, fast subset used by the "Update now" button during the day.
-export const LIVE_FEED_IDS = [
-  "et-top", "mint-companies", "mint-economy", "bs-companies", "bs-economy", "hbl",
-  "et-policy", "rbi", "sebi", "gn-policy",
-  "inc42", "entrackr", "et-startups", "gn-funding", "gn-ma",
-  "bbc-business", "gn-global",
-];

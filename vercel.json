@@ -1,27 +1,32 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "fluid": true,
   "outputDirectory": "public",
   "cleanUrls": true,
   "functions": {
-    "api/latest.js": {
-      "maxDuration": 60
+    "api/edition.js": {
+      "maxDuration": 300
+    },
+    "api/refresh.js": {
+      "maxDuration": 300
+    },
+    "api/cron.js": {
+      "maxDuration": 300
     },
     "api/markets.js": {
-      "maxDuration": 20
+      "maxDuration": 30
     },
-    "api/edition.js": {
-      "maxDuration": 60
+    "api/archive.js": {
+      "maxDuration": 30
+    },
+    "api/status.js": {
+      "maxDuration": 30
     }
   },
-  "headers": [
+  "crons": [
     {
-      "source": "/data/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
+      "path": "/api/cron",
+      "schedule": "5 0 * * *"
     }
   ]
 }

@@ -3,14 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A daily business, startup/VC, policy and AI-skills portal that refreshes itself.",
+  "description": "A daily business, startup/VC, PE, policy and AI-skills portal that refreshes itself on Vercel.",
   "scripts": {
-    "build:edition": "node scripts/build-edition.mjs",
-    "test:offline": "node test/run-offline.mjs",
-    "dev": "npx serve public -l 3000"
+    "test": "node test/run-offline.mjs",
+    "dev": "node test/dev-server.mjs"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
+    "@vercel/blob": "^3.0.0",
+    "@vercel/functions": "^4.0.5",
     "fast-xml-parser": "^4.5.0"
   }
 }
