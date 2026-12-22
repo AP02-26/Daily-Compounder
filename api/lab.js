@@ -80,6 +80,18 @@ export default async function handler(req, res) {
       const w = [...new Set([...SEEDS.flatMap((s) => s.wiki), ...(q.get("p") || "").split(";;").filter(Boolean)])], got = await wikiExists(w);
       return res.status(200).json({ n: w.length, out: Object.fromEntries(w.map((x) => [x, got[x] === null ? "MISSING" : got[x].size < 5000 ? `short ${got[x].size} -> ${got[x].title}` : got[x].title.toLowerCase() !== x.toLowerCase() ? "-> " + got[x].title : ""]).filter(([, v]) => v)) });
     }
+    if (t === "x") { // the X Studio engine, without the lock (this file only exists on test deployments)
+      const X = await import("../lib/xstudio.mjs"), { readJSON, updateJSON } = await import("../lib/store.mjs"), { waitUntil } = await import("@vercel/functions"), act = q.get("do") || "state";
+      if (act === "skip") { const { makeUsage, usageForSave } = await import("../lib/llm.mjs"); const u = makeUsage(null); (q.get("m") || "").split(",").filter(Boolean).forEach((m) => u.exhausted.add(m)); await updateJSON("xstudio/state.json", (c) => ({ ...X.upgrade(c), usage: usageForSave(u) })); return res.status(200).json(usageForSave(u)); }
+      if (act === "reset") { await updateJSON("xstudio/state.json", (c) => ({ ...X.upgrade(c), day: null, step: 0, tries: {}, run: null, batches: [], refreshes: 0, asks: 0, briefs: [], lastRun: null })); return res.status(200).json({ ok: 1 }); }
+      if (act === "run") return res.status(200).json(await X.startX({ mode: q.get("mode") || "refresh", types: (q.get("types") || "").split(",").filter(Boolean), steer: q.get("steer") || "", waitUntil, log: (m) => console.log("x:", m) }));
+      if (act === "ask") return res.status(200).json(await X.askX({ topic: q.get("p"), image: q.get("image") !== "0", log: (m) => console.log("x:", m) }));
+      const st = await X.readState();
+      if (act === "raw") return res.status(200).json({ ...st, history: st.history.length, briefs: st.briefs });
+      const pub = await X.publicState(st, { lib: q.has("lib") });
+      if (act === "text") return res.status(200).send(`run ${JSON.stringify(st.run)}\nlast ${JSON.stringify(st.lastRun)}\nusage ${JSON.stringify(st.usage)}\nops ${JSON.stringify(st.ops)}\n\n` + pub.posts.filter((p) => !q.get("b") || p.batch === q.get("b")).map((p) => `##### ${p.id} [${p.type}] ${p.title}  (grade ${p.grade}; ${p.topic})\n${p.parts.join("\n~\n")}\nHOOKS: ${p.hooks.join(" | ")}\nIMAGE: ${JSON.stringify(p.image)?.slice(0, 700)}${p.clip ? "\nCLIP: " + JSON.stringify(p.clip) : ""}\nSOURCES: ${p.sources.map((s) => s.site + ": " + s.title.slice(0, 60)).join(" | ")}${p.flags ? "\nFLAGS: " + p.flags.join("; ") : ""}${p.check ? "\nCHECK: " + p.check : ""}${q.has("facts") ? "\nFACTS:\n" + p.facts.join("\n") : ""}`).join("\n\n"));
+      return res.status(200).json(pub);
+    }
     if (t === "pix") { // sets: key~about~shows~q1|q2;;...
       const sets = await Promise.all((q.get("sets") || "").split(";;").map(async (x, i) => { const [id, about, shows, qs] = x.split("~"); return { key: "P" + (i + 1), id, about, shows, cands: await findPhotos(qs.split("|"), { max: 5 }) }; }));
       const usage = makeUsage(), errs = [];

@@ -159,9 +159,11 @@ async function loadEdition({ poll = false } = {}) {
 }
 function startPolling() {
   if (S.polling) return;
-  S.pollStart = Date.now();
+  const at = (d) => new Date(d).getTime();
+  S.pollStart = S.meta?.since && S.meta.serverTime ? Date.now() - Math.max(0, at(S.meta.serverTime) - at(S.meta.since)) : Date.now();
   S.polling = setInterval(async () => {
     const elapsed = Date.now() - S.pollStart;
+    if (elapsed < (S.meta?.refreshMode === "deep" ? 80000 : 25000)) return; // it can't be done yet, so don't ask
     try {
       const before = S.edition?.generatedAt;
       const changed = await loadEdition({ poll: true });
