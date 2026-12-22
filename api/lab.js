@@ -76,10 +76,9 @@ export default async function handler(req, res) {
       return res.status(200).json({ ms: Date.now() - s0, list, picked, usage: usage.counts });
     }
     if (t === "seeds") { // which seed pages are missing, disambiguation pages or too thin
-      const { SEEDS } = await import("../lib/xseeds.mjs");
-      const w = [...new Set(SEEDS.flatMap((s) => s.wiki))], out = {};
-      for (let i = 0; i < w.length; i += 8) await Promise.all(w.slice(i, i + 8).map(async (x) => { const p = await wikiPage(x).catch((e) => ({ err: e.message })); if (!p) out[x] = "MISSING"; else if (p.err) out[x] = p.err; else if (p.text.length < 2500) out[x] = "short " + p.text.length + " -> " + p.title; else if (p.title.toLowerCase() !== x.toLowerCase()) out[x] = "-> " + p.title; }));
-      return res.status(200).json({ n: w.length, out });
+      const { SEEDS } = await import("../lib/xseeds.mjs"); const { wikiExists } = await import("../lib/research.mjs");
+      const w = [...new Set([...SEEDS.flatMap((s) => s.wiki), ...(q.get("p") || "").split(";;").filter(Boolean)])], got = await wikiExists(w);
+      return res.status(200).json({ n: w.length, out: Object.fromEntries(w.map((x) => [x, got[x] === null ? "MISSING" : got[x].size < 5000 ? `short ${got[x].size} -> ${got[x].title}` : got[x].title.toLowerCase() !== x.toLowerCase() ? "-> " + got[x].title : ""]).filter(([, v]) => v)) });
     }
     if (t === "pix") { // sets: key~about~shows~q1|q2;;...
       const sets = await Promise.all((q.get("sets") || "").split(";;").map(async (x, i) => { const [id, about, shows, qs] = x.split("~"); return { key: "P" + (i + 1), id, about, shows, cands: await findPhotos(qs.split("|"), { max: 5 }) }; }));
