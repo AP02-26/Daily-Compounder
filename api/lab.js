@@ -75,6 +75,12 @@ export default async function handler(req, res) {
       const picked = await choosePhotos([{ key: "P1", about: q.get("about") || q.get("p"), shows: q.get("shows") || "", cands: list }], { usage, deadline: Date.now() + 60000, log: (m) => list.push(m) });
       return res.status(200).json({ ms: Date.now() - s0, list, picked, usage: usage.counts });
     }
+    if (t === "seeds") { // which seed pages are missing, disambiguation pages or too thin
+      const { SEEDS } = await import("../lib/xseeds.mjs");
+      const w = [...new Set(SEEDS.flatMap((s) => s.wiki))], out = {};
+      for (let i = 0; i < w.length; i += 8) await Promise.all(w.slice(i, i + 8).map(async (x) => { const p = await wikiPage(x).catch((e) => ({ err: e.message })); if (!p) out[x] = "MISSING"; else if (p.err) out[x] = p.err; else if (p.text.length < 2500) out[x] = "short " + p.text.length + " -> " + p.title; else if (p.title.toLowerCase() !== x.toLowerCase()) out[x] = "-> " + p.title; }));
+      return res.status(200).json({ n: w.length, out });
+    }
     if (t === "pix") { // sets: key~about~shows~q1|q2;;...
       const sets = await Promise.all((q.get("sets") || "").split(";;").map(async (x, i) => { const [id, about, shows, qs] = x.split("~"); return { key: "P" + (i + 1), id, about, shows, cands: await findPhotos(qs.split("|"), { max: 5 }) }; }));
       const usage = makeUsage(), errs = [];
