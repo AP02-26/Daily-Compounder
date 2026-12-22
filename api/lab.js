@@ -80,6 +80,17 @@ export default async function handler(req, res) {
       const w = [...new Set([...SEEDS.flatMap((s) => s.wiki), ...(q.get("p") || "").split(";;").filter(Boolean)])], got = await wikiExists(w);
       return res.status(200).json({ n: w.length, out: Object.fromEntries(w.map((x) => [x, got[x] === null ? "MISSING" : got[x].size < 5000 ? `short ${got[x].size} -> ${got[x].title}` : got[x].title.toLowerCase() !== x.toLowerCase() ? "-> " + got[x].title : ""]).filter(([, v]) => v)) });
     }
+    if (t === "write") { // same topics, one given model: compare quality and speed
+      const { SEEDS } = await import("../lib/xseeds.mjs"), W = await import("../lib/xwrite.mjs"), { shelf } = await import("../lib/shelf.mjs");
+      const ids = (q.get("ids") || "ikea,comparative-adv,the-goal").split(","), slots = [];
+      for (const [i, id] of ids.entries()) { const x = SEEDS.find((y) => y.key === "e:" + id); const g = await gather({ title: x.title, angle: x.angle, wiki: x.wiki, find: x.title }); slots.push({ key: "P" + (i + 1), type: x.type, topic: { ...x, find: x.title }, ...g }); }
+      W.shapeSlots(slots, "s" + (q.get("salt") || "1"));
+      const ctx = { shelf: shelf().posts, own: shelf().own, voice: "", disliked: [], openings: [], steer: "", salt: "t" + (q.get("salt") || "1") }, prompt = W.writerPrompt(slots, ctx), out = {};
+      await Promise.all((q.get("m") || "").split(",").map(async (m) => { const t0 = Date.now(); try { const r = await gem(m, { systemInstruction: { parts: [{ text: W.SYSTEM }] }, contents: [{ role: "user", parts: [{ text: prompt + (q.has("plain") ? "\n\nReply with ONLY JSON: {\"posts\":[{\"key\",\"title\",\"parts\":[],\"hooks\":[],\"calc\":[{\"sum\",\"is\"}],\"used\":[]}]}" : "") }] }], generationConfig: { temperature: 1, maxOutputTokens: 14000, responseMimeType: "application/json", ...(q.has("plain") ? {} : { responseSchema: W.SCHEMA }), ...(q.get("th") ? { thinkingConfig: { thinkingLevel: q.get("th") } } : {}) } }, 200000);
+        let posts = []; try { posts = W.postsFrom(JSON.parse(r.text.slice(r.text.indexOf("{"), r.text.lastIndexOf("}") + 1))).map(W.tidy); } catch (e) { r.bad = e.message + " " + r.text.slice(0, 200); }
+        out[m] = `${r.status} ${Math.round(r.ms / 1000)}s ${r.error ? r.error.message : ""} ${r.bad || ""} tokens ${JSON.stringify(r.usage || "")}\n` + posts.map((p) => { const s = slots.find((z) => z.key === p.key); return `#### ${p.key} ${p.title}\n${p.parts.join("\n~\n")}\nHOOKS ${p.hooks.join(" | ")}\nCALC ${JSON.stringify(p.calc)}\nREVIEW ${s ? JSON.stringify(W.review(s, p)) : ""}\nSKETCH ${JSON.stringify(p.sketch)}`; }).join("\n\n"); } catch (e) { out[m] = `${Math.round((Date.now() - t0) / 1000)}s ERR ${e.message}`; } }));
+      return res.status(200).send(`prompt ${prompt.length} chars\n\n` + Object.entries(out).map(([k, v]) => `================ ${k}: ${v}`).join("\n\n"));
+    }
     if (t === "x") { // the X Studio engine, without the lock (this file only exists on test deployments)
       const X = await import("../lib/xstudio.mjs"), { readJSON, updateJSON } = await import("../lib/store.mjs"), { waitUntil } = await import("@vercel/functions"), act = q.get("do") || "state";
       if (act === "skip") { const { makeUsage, usageForSave } = await import("../lib/llm.mjs"); const u = makeUsage(null); (q.get("m") || "").split(",").filter(Boolean).forEach((m) => u.exhausted.add(m)); await updateJSON("xstudio/state.json", (c) => ({ ...X.upgrade(c), usage: usageForSave(u) })); return res.status(200).json(usageForSave(u)); }
