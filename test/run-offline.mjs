@@ -156,7 +156,7 @@ for (let i = 1; i < MORNING.length; i++) { if (!X.running(await xst())) await xs
 x = await xs();
 let P = x.posts.filter((p) => p.type !== "clip"), st0 = await xst();
 check("the whole morning is written in separate runs", st0.step === MORNING.length && x.runs.length === MORNING.length && !x.writing, `${x.posts.length} posts in ${x.runs.length} runs, ${sim.edits} editor calls`);
-check("30+ new posts a morning, plus library picks", P.length + clips.length >= 30 && x.picks.length === 6, `${P.length} written, ${clips.length} clips, ${x.picks.length} from the library`);
+check("30+ new posts a morning, plus library picks", P.length + clips.length >= 30 && x.picks.length === X.XRULES.libraryPerDay, `${P.length} written, ${clips.length} clips, ${x.picks.length} from the library`);
 check("no two posts share a topic", new Set(P.map((p) => p.topic)).size === P.length);
 const nw = P.filter((p) => p.topic.startsWith("s:"));
 check("no two news posts are about the same story", nw.every((p, i) => nw.every((q, j) => i >= j || p.topic !== q.topic)), `${nw.length} from the news`);
