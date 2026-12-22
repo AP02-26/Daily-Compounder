@@ -175,6 +175,8 @@ check("bad ids are ignored", rr.json.status === "bad-request");
 // the strict editor
 const slot = { cat: "company", kind: "evergreen", shape: "short", topic: { title: "Costco", note: "Caps its markup at roughly 14 to 15%." } };
 check("made-up numbers are caught", review(slot, { text: "Costco caps markup near 15% and has 861 stores, which is a lot of rotisserie chicken." }).hard.some((h) => /861/.test(h)));
+const { postsFrom } = await import("../lib/xwrite.mjs");
+check("odd reply shapes are understood", postsFrom([{ key: "### P3", text: "a" }])[0].key === "P3" && postsFrom({ drafts: [{ key: 4, text: "b" }] })[0].key === "P4" && postsFrom({ posts: [{ text: "c" }] })[0].key === "" && postsFrom(null).length === 0);
 check("figures written in words are caught too", review({ ...slot, cat: "casestudy", topic: { title: "Ever Given", note: "In March 2021 one ship blocked the Suez Canal for six days." } }, { text: "One stuck ship held up ten percent of world trade for six days." }).hard.length === 1);
 check("there is always a real poll in the morning batch", P.some((p) => p.format === "poll" && p.poll.options.length >= 2));
 check("sourced numbers pass", !review(slot, { text: "Costco won't mark anything up more than about 15%. The shop is basically a perk of the card." }).hard.length);
@@ -187,19 +189,45 @@ rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); await settle()
 check("AI unavailable: old drafts stay, reason shown, refresh not used up", xq.batches.length === 2 && /free AI/.test(xq.lastError || "") && xq.refreshesLeft === x.refreshesLeft, xq.lastError?.slice(0, 70));
 sim.gemini = "ok"; { const q = await readJSON(XPATHS.state); q.usage = null; await writeJSON(XPATHS.state, q); } // (next day's allowance)
 
-// private mode
-process.env.STUDIO_PIN = "4821-abc";
-check("PIN set: drafts hidden without it", (await xs()).locked === true && !(await xs()).batches);
-check("PIN set: changes refused without it", (await call(xApi, "/api/xstudio", {}, { action: "refresh" })).code === 401);
-rr = await call(xApi, "/api/xstudio", { "x-studio-pin": "4821-abc" }, { action: "voice", text: "I write short. Mostly lowercase. I like trains." });
-check("PIN set: voice saved and used in the next batch", rr.json.status === "ok");
-{ const l = await readJSON(XPATHS.lock); l.doneAt = new Date(Date.now() - 5 * 6e4).toISOString(); await writeJSON(XPATHS.lock, l); }
-sim.xPrompts = []; await call(xApi, "/api/xstudio", { "x-studio-pin": "4821-abc" }, { action: "refresh", steer: "railways" }); await settle();
-check("…along with the topic he typed", sim.xPrompts.some((p) => /I like trains/.test(p) && /railways/.test(p)));
-delete process.env.STUDIO_PIN;
-check("voice notes never leave the server when it's not private", (await xs()).voice === undefined && !JSON.stringify(await xs()).includes("I like trains"));
+// the lock: nothing leaves the server without the code
+process.env.STUDIO_PIN = "7310"; // test value
+const { makePass, LOCK } = await import("../lib/lock.mjs");
+let lk = await xs();
+check("locked: no drafts, topics or counts are sent", lk.locked === true && lk.ready === true && !lk.batches && !lk.mix && Object.keys(lk).length === 3, JSON.stringify(lk));
+for (const a of [{ action: "refresh" }, { action: "posted", id: id0 }, { action: "voice", text: "x" }]) check(`locked: "${a.action}" refused`, (await call(xApi, "/api/xstudio", {}, a)).code === 401);
+check("locked: a made-up pass is refused", (await call(xApi, "/api/xstudio", { "x-studio-pass": `${Date.now() + 1e7}.abc` })).json.locked === true);
+rr = await call(xApi, "/api/xstudio", { "x-forwarded-for": "1.1.1.1" }, { action: "unlock", pin: "0000" });
+check("wrong code: refused, tries counted", rr.json.status === "wrong" && rr.json.left === LOCK.perVisitor - 1 && !rr.json.pass);
+rr = await call(xApi, "/api/xstudio", { "x-forwarded-for": "1.1.1.1" }, { action: "unlock", pin: "7310" });
+const passH = { "x-studio-pass": rr.json.pass };
+check("right code opens it", rr.json.status === "ok" && (await call(xApi, "/api/xstudio", passH)).json.batches.length === 2);
+for (let i = 0; i < 5; i++) rr = await call(xApi, "/api/xstudio", { "x-forwarded-for": "2.2.2.2" }, { action: "unlock", pin: "000" + i });
+rr = await call(xApi, "/api/xstudio", { "x-forwarded-for": "2.2.2.2" }, { action: "unlock", pin: "7310" });
+check("after 5 wrong tries even the right code waits", rr.json.status === "blocked" && rr.json.minutes > 0);
+const burst = await Promise.all(Array.from({ length: 60 }, (_, i) => call(xApi, "/api/xstudio", { "x-forwarded-for": "3.3.3.3" }, { action: "unlock", pin: String(1000 + i) })));
+check("60 guesses at once: at most 5 are checked", burst.filter((x) => x.json.status === "wrong").length <= 5, `${burst.filter((x) => x.json.status === "wrong").length} checked`);
+check("someone else being blocked doesn't lock him out", (await call(xApi, "/api/xstudio", passH)).json.batches?.length === 2 && (await call(xApi, "/api/xstudio", { "x-forwarded-for": "4.4.4.4" }, { action: "unlock", pin: "7310" })).json.status === "ok");
+{ const old = process.env.STUDIO_PIN; process.env.STUDIO_PIN = "5555"; check("changing the code cancels old passes", (await call(xApi, "/api/xstudio", passH)).json.locked === true); process.env.STUDIO_PIN = old; }
+check("passes expire", await (async () => { const real = Date.now; Date.now = () => real() + 13 * 36e5; const l = (await call(xApi, "/api/xstudio", passH)).json.locked; Date.now = real; return l === true; })());
+r = await call(statusApi, "/api/status");
+check("the status page never shows the code or any draft text", !JSON.stringify(r.json).includes("7310") && r.json.keys.studioPin === true && !P.some((p) => JSON.stringify(r.json).includes(p.text)));
 r = await call(editionApi, "/api/edition?poll=1");
-check("the news endpoint doesn't expose drafts", r.json.xstudio === undefined);
+check("the rest of the site stays open while X Studio is locked", r.code === 200 && r.json.business.length >= 5 && (await call(dealsApi, "/api/deals")).code === 200 && r.json.xstudio === undefined);
+rr = await call(xApi, "/api/xstudio", {}, { action: "morning" });
+check("the daily run still works while locked, and reveals nothing", rr.code === 200 && rr.json.status === "fresh" && !rr.json.batches);
+{ // the news build's hand-over failed: a visit while locked must still start the day's drafts
+  const keep = await readJSON(XPATHS.state), l0 = await readJSON(XPATHS.lock);
+  await writeJSON(XPATHS.state, { ...keep, batches: [], attempts: 0 }); await writeJSON(XPATHS.lock, { ...(l0 || {}), doneAt: new Date(Date.now() - 36e5).toISOString() });
+  const v = await xs(); await settle(); const after = await readJSON(XPATHS.state);
+  check("a visit while locked still starts missing drafts, and shows none", v.locked === true && Object.keys(v).length === 3 && after.batches.length === 1, `${after.batches.length} batch`);
+  await writeJSON(XPATHS.state, keep);
+}
+rr = await call(xApi, "/api/xstudio", passH, { action: "voice", text: "I write short. Mostly lowercase. I like trains." });
+check("voice saved", rr.json.status === "ok");
+{ const l = await readJSON(XPATHS.lock); l.doneAt = new Date(Date.now() - 5 * 6e4).toISOString(); await writeJSON(XPATHS.lock, l); }
+sim.xPrompts = []; await call(xApi, "/api/xstudio", passH, { action: "refresh", steer: "railways" }); await settle();
+check("the next batch uses his voice and the topic he typed", sim.xPrompts.some((p) => /I like trains/.test(p) && /railways/.test(p)));
+delete process.env.STUDIO_PIN;
 
 // deal tracker
 r = await call(dealsApi, "/api/deals");

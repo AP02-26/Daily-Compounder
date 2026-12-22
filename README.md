@@ -36,7 +36,7 @@ Replace the old files with these. The old GitHub Actions workflow **must be dele
 Project → **Settings → Environment Variables**:
 - `GEMINI_API_KEY`: your key from https://aistudio.google.com (required)
 - Optional `CRON_SECRET`: any random text; protects the daily schedule endpoint.
-- Optional `STUDIO_PIN`: any word or number you choose. Makes X Studio private (it asks once per browser) and unlocks two extras: a "lean towards" topic box and "Teach it your voice", where you paste a few posts you've written.
+- `STUDIO_PIN`: the 4-digit code that opens X Studio (only that page; the rest of the site stays open). Keep it here and never in the code, because this repo is public. To change it, edit the value and redeploy; everyone who was in is locked out. Five wrong tries block that visitor for 15 minutes. The page locks again when the tab is closed, after 20 idle minutes, or with the Lock button.
 
 ### 4. Redeploy
 Deployments tab → ⋯ on the latest → **Redeploy** (needed after adding storage or variables). Pushing new code also redeploys.

@@ -523,7 +523,7 @@ async function viewStatus() {
         <div class="checkrow">${ok(ed && ed.day === editionDay() && ed.deepAt)} Today's morning edition done ${st.morningDue ? '<span class="small muted">(due: it will run on the next visit or the 6 am schedule)</span>' : ""}</div>
         <div class="checkrow">${ok(st.xstudio?.drafts > 0)} X Studio drafts today: <b>${st.xstudio?.drafts || 0}</b> ${st.xstudio?.lastRun ? `<div class="small muted">Last batch: ${st.xstudio.lastRun.kept} kept, ${st.xstudio.lastRun.rewritten} rewritten, ${st.xstudio.lastRun.dropped} thrown away · ${esc((st.xstudio.lastRun.models || []).join(", "))}</div>` : ""}${st.xstudio?.lock?.ok === false ? `<div class="small status-bad">${esc(st.xstudio.lock.error || "")}</div>` : ""}</div>
         <div class="checkrow">${ok(!st.paidAI)} Only free AI is used ${st.paidAI ? `<div class="small muted">ALLOW_PAID_AI is on. Remove it in Vercel to go back to free only.</div>` : ""}</div>
-        <div class="checkrow">${st.keys.studioPin ? ok(true) : `<span class="muted">○</span>`} X Studio is ${st.keys.studioPin ? "private (PIN)" : `open to anyone with the link <div class="small muted">Optional: add STUDIO_PIN in Vercel → Settings → Environment Variables to make it private.</div>`}</div>
+        <div class="checkrow">${ok(st.keys.studioPin)} X Studio is locked with a code ${st.keys.studioPin ? "" : `<div class="small muted">Set STUDIO_PIN (4 digits) in Vercel → Settings → Environment Variables, then redeploy.</div>`}</div>
       </section>
       <section class="card"><div class="card-h"><h3>Last build</h3></div>
         ${ed ? `<div class="small">Mode: <b>${esc(ed.mode)}</b> · took ${ed.buildSeconds}s · models: <b>${esc((ed.models || []).join(", ") || "none")}</b></div>

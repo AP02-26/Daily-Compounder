@@ -9,8 +9,21 @@ export function createStudio(ctx) {
   const LIGHT = new Set(["humor", "engagement", "everyday"]);
   const label = (c) => CATEGORY_INFO[c]?.short || c;
 
-  const headers = () => { const pin = LS.get("pin", ""); return pin ? { "x-studio-pin": pin } : {}; };
-  const post = (body) => getJSON("/api/xstudio", 30000, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) });
+  // The pass lives in this tab only: closing the tab, 20 idle minutes or "Lock" ends it. The code itself is never stored.
+  const IDLE = 20 * 60000;
+  const Pass = {
+    get() { try { const p = JSON.parse(sessionStorage.getItem("dc:pass") || "null"); if (p && Date.now() - p.at < IDLE) return p.v; sessionStorage.removeItem("dc:pass"); } catch {} return ""; },
+    set(v) { try { sessionStorage.setItem("dc:pass", JSON.stringify({ v, at: Date.now() })); } catch {} X.pass = v; },
+    touch() { const v = Pass.get(); if (v) Pass.set(v); },
+    clear() { try { sessionStorage.removeItem("dc:pass"); } catch {} X.pass = ""; },
+  };
+  const headers = () => { const p = Pass.get(); return p ? { "x-studio-pass": p } : {}; };
+  const inStudio = () => location.hash.split("/")[1] === "x";
+  function lockNow() { stop(); Pass.clear(); X.data = { storage: X.data?.storage, locked: true, ready: true }; X.edit = null; rerender(); }
+  const post = async (body) => {
+    try { return await getJSON("/api/xstudio", 30000, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) }); }
+    catch (e) { if (/^HTTP 401/.test(e.message)) lockNow(); throw e; }
+  };
 
   // ───────────── data ─────────────
   function todays() {
@@ -40,6 +53,7 @@ export function createStudio(ctx) {
       try {
         const before = todays().length;
         X.data = await getJSON("/api/xstudio", 30000, { headers: headers() });
+        if (X.data.locked) { lockNow(); return; }
         if (!X.data.writing) {
           stop();
           const n = todays().length - before;
@@ -61,7 +75,7 @@ export function createStudio(ctx) {
       if (r.status === "started" || r.status === "running") { X.data = { ...X.data, writing: true, writingMode: r.mode, writingSince: r.since || new Date().toISOString(), lastError: null }; startPolling(); rerender(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
       const msg = { limit: `That's all ${r.limit} refreshes for today. They reset at 5:30 am.`, "too-soon": `Just refreshed. Try again in ${r.wait} min.`, "no-storage": "Refreshing needs storage connected.", "no-ai": "No free AI key is set." }[r.status];
       toast(msg || "Couldn't start: " + (r.error || r.status), 4500);
-    } catch (e) { toast(/401/.test(e.message) ? "The PIN isn't right." : "Couldn't reach the server.", 4000); }
+    } catch (e) { toast(/401/.test(e.message) ? "Locked. Enter the code again." : "Couldn't reach the server.", 4000); }
   }
 
   // ───────────── three picks for today: one timely, one that lasts, one light ─────────────
@@ -78,7 +92,7 @@ export function createStudio(ctx) {
   }
   function teaser() {
     const list = picks();
-    if (X.data?.locked) return `<div class="muted small">X Studio is private. <a href="#/x">Enter your PIN →</a></div>`;
+    if (X.data?.locked) return `<div class="muted small">🔒 Locked. <a href="#/x">Open X Studio and enter the code →</a></div>`;
     if (!list.length) return `<div class="muted small">${X.data?.writing ? "Today's drafts are being written right now." : "Drafts are written after the morning edition."}</div>`;
     return `<div class="xt-grid three">${list.map(({ why, p }) => `<a class="xt" href="#/x" data-xgo="${esc(p.id)}"><span class="k">${why} · ${esc(label(p.category))}</span><span class="xt-text">${esc(tweetsOf(p)[0].slice(0, 170))}${tweetsOf(p)[0].length > 170 ? "…" : ""}</span></a>`).join("")}</div>`;
   }
@@ -136,12 +150,35 @@ export function createStudio(ctx) {
       ${Object.keys(CATEGORY_INFO).map((c) => { const r = m.rows[c] || { posted: 0 }; return `<a class="mixrow" href="#/x/${c}"><span>${esc(label(c))}</span><i><b style="width:${(r.posted / max) * 100}%"></b></i><em>${r.posted}</em></a>`; }).join("")}
       ${m.total && due.length ? `<div class="small" style="margin-top:10px">Missing lately: <b>${due.map((c) => esc(label(c))).join(", ")}</b></div><button class="btn ghost" data-xa="filldue" data-types="${due.join(",")}">Write some of these</button>` : `<div class="small muted" style="margin-top:10px">Tap <b>Mark posted</b> after you post. It remembers the topic, won't bring it back for four months, and balances the next batch.</div>`}</section>`;
   }
+  // Placeholder cards only. The real drafts aren't on this page until the code is accepted.
   function lockScreen() {
-    return `<div class="card" style="max-width:460px;margin:30px auto;text-align:center"><h2 class="section-title">X Studio is private</h2><p class="muted">Enter the PIN you set in Vercel (STUDIO_PIN).</p><form id="pinForm" class="pinform"><input id="pinInput" type="password" autocomplete="off" placeholder="PIN" /><button class="btn">Open</button></form></div>`;
+    const bar = (w) => `<i style="width:${w}%"></i>`;
+    const fake = (l) => `<div class="lk-card"><div class="lk-h"><b></b><span>${bar(38)}</span></div>${l.map(bar).join("")}<div class="lk-b"><u></u><u></u><u></u></div></div>`;
+    const ready = X.data?.ready !== false;
+    return `<div class="lk"><div class="lk-back" aria-hidden="true"><div class="lk-top">${bar(22)}${bar(60)}</div><div class="lk-grid">${[[96, 88, 60], [92, 70], [97, 94, 90, 42], [85, 55], [96, 91, 73], [90, 64], [94, 82, 88, 50], [80, 40], [95, 87, 66]].map(fake).join("")}</div></div>
+      <div class="lk-front"><form class="lk-box" id="pinForm" autocomplete="off"><div class="lk-ic">🔒</div><h2>X Studio is locked</h2>
+        ${ready ? `<p>Enter the 4-digit code to open it.</p><label class="lk-pin"><input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" data-1p-ignore data-lpignore="true" aria-label="4-digit code" /><span></span><span></span><span></span><span></span></label><div class="lk-msg" id="pinMsg" role="alert"></div>` : `<p>No code has been set yet. In Vercel, open your project's <b>Settings → Environment Variables</b>, add <b>STUDIO_PIN</b> with 4 digits, then redeploy.</p>`}
+        <a class="small" href="#/today">← Back to Today</a></form></div></div>`;
+  }
+  function paintPin() { const i = document.getElementById("pinInput"); if (i) document.querySelectorAll(".lk-pin span").forEach((el, k) => { el.textContent = k < i.value.length ? "•" : ""; el.classList.toggle("on", k === Math.min(i.value.length, 3) && document.activeElement === i); }); }
+  async function tryPin() {
+    const i = document.getElementById("pinInput"), msg = document.getElementById("pinMsg");
+    if (!i || i.value.length < 4 || X.trying) return;
+    X.trying = true; msg.textContent = "Checking…"; i.disabled = true;
+    let text = "";
+    try {
+      const r = await getJSON("/api/xstudio", 30000, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "unlock", pin: i.value }) });
+      if (r.status === "ok") { Pass.set(r.pass); await load(); X.trying = false; if (!X.data?.locked) { rerender(); return; } text = "Couldn't open it. Try again."; }
+      else text = r.status === "wrong" ? `Wrong code. ${r.left ? `${r.left} ${r.left === 1 ? "try" : "tries"} left.` : "Try again in 15 minutes."}` : r.status === "blocked" ? `Too many wrong tries. Wait ${r.minutes} min.` : "No code has been set yet.";
+    } catch { text = "Couldn't reach the server. Check your connection."; }
+    X.trying = false; i.disabled = false; i.value = ""; msg.textContent = text; paintPin(); i.focus();
+    const box = document.querySelector(".lk-box"); box?.classList.add("shake"); setTimeout(() => box?.classList.remove("shake"), 450);
   }
   function view(cat) {
+    if (!X.data && !X.error) { return `<div class="loading">Opening X Studio…</div>`; }
+    if (X.data?.private && !Pass.get()) { stop(); X.data = { storage: X.data.storage, locked: true, ready: true }; }
+    if (X.data?.locked) { setTimeout(() => { document.getElementById("pinInput")?.focus({ preventScroll: true }); paintPin(); }, 30); return lockScreen(); }
     if (cat === "formats") return viewFormats();
-    if (X.data?.locked) return lockScreen();
     const all = todays(), cats = Object.keys(CATEGORY_INFO);
     const F = { all: [`All (${all.filter((p) => !p.posted && !p.skipped).length})`, (p) => !p.posted], now: ["Today's news", (p) => p.kind === "timely" && !p.posted], any: ["Works any day", (p) => p.kind === "evergreen" && !LIGHT.has(p.category) && !p.posted], light: ["Light", (p) => LIGHT.has(p.category) && !p.posted], later: [`Saved (${X.shelf.length})`, null], posted: [`Posted (${all.filter((p) => p.posted).length})`, (p) => p.posted] };
     const key = F[cat] ? cat : cats.includes(cat) ? cat : "all";
@@ -151,7 +188,7 @@ export function createStudio(ctx) {
     const feed = !list.length ? `<div class="empty">${key === "later" ? "Nothing saved. Tap <b>☆ Later</b> on a draft to keep it here for another day." : key === "posted" ? "Nothing marked as posted today." : X.data?.writing ? "<b>Today's drafts are on their way.</b>" : X.error && !X.data ? `Couldn't load drafts (${esc(X.error)}).` : all.length ? "Nothing of this type in today's drafts. Pick it above and tap <b>Write 10 new</b>." : "<b>No drafts yet today.</b><br>They're written after the morning edition, around 6 to 6:30 am."}</div>`
       : key === "later" ? `<div class="twfeed">${list.map((p) => card(p, { shelf: true })).join("")}</div>`
       : batches.map((b) => `${batches.length > 1 || b > 0 ? `<div class="batch-h">${b === 0 ? "Newest" : "Earlier today"}${X.data?.batches?.[b] ? ` · ${fmtTime(X.data.batches[b].at)}` : ""}</div>` : ""}<div class="twfeed">${list.filter((p) => p.batch === b).map((p) => card(p)).join("")}</div>`).join("");
-    return `<div class="xhead"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Rough drafts to react to, each on a different topic. Change a few words so it's yours, then post. ${X.data?.batches?.[0] ? `Last written ${fmtTime(X.data.batches[0].at)}.` : ""}</p></div></div>
+    return `<div class="xhead"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Rough drafts to react to, each on a different topic. Change a few words so it's yours, then post. ${X.data?.batches?.[0] ? `Last written ${fmtTime(X.data.batches[0].at)}.` : ""}</p></div>${X.data?.private ? `<button class="btn ghost" data-xa="lock">🔒 Lock</button>` : ""}</div>
       ${X.data?.writing ? refreshPanel() : ""}
       ${pk.length ? `<section class="card xpicks"><div class="card-h"><h3>If you only post three today</h3><span class="meta">chosen from what you haven't covered lately</span></div><div class="xt-grid three">${pk.map(({ why, p }) => `<a class="xt" href="#post-${esc(p.id)}" data-xgo="${esc(p.id)}"><span class="k">${why} · ${esc(label(p.category))}</span><span class="xt-text">${esc(tweetsOf(p)[0].slice(0, 200))}${tweetsOf(p)[0].length > 200 ? "…" : ""}</span></a>`).join("")}</div></section>` : ""}
       ${X.data && X.data.storage !== "none" && !X.data.writing ? refreshPanel() : ""}
@@ -194,6 +231,7 @@ export function createStudio(ctx) {
     if (t.dataset.fmt) { viewFormats.filter = "all"; const n = t.dataset.fmt; location.hash = "#/x/formats"; setTimeout(() => { const el = document.getElementById("fmt-" + n); el?.scrollIntoView({ block: "center" }); el?.classList.add("flash"); setTimeout(() => el?.classList.remove("flash"), 1600); }, 300); return true; }
     const a = t.dataset.xa, id = t.dataset.id; if (!a) return false;
     const p = id && find(id), still = () => { const y = window.scrollY; rerender().then(() => window.scrollTo(0, y)); };
+    if (a === "lock") { lockNow(); return true; }
     if (a === "refresh") { X.steer = document.getElementById("xSteer")?.value || ""; refresh(); }
     else if (a === "filldue") refresh(t.dataset.types.split(","));
     else if (a === "copy" && p) clip(tweetsOf(p).join("\n\n"));
@@ -212,11 +250,12 @@ export function createStudio(ctx) {
     else if (["posted", "unposted", "skip", "unskip"].includes(a)) send(a, id);
     return true;
   }
-  document.addEventListener("submit", async (e) => {
-    if (e.target.id !== "pinForm") return;
-    e.preventDefault(); LS.set("pin", document.getElementById("pinInput").value.trim());
-    await load(); if (X.data?.locked) toast("That PIN didn't work."); rerender();
-  });
+  document.addEventListener("submit", (e) => { if (e.target.id === "pinForm") { e.preventDefault(); tryPin(); } });
+  document.addEventListener("input", (e) => { if (e.target.id === "pinInput") { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); paintPin(); if (e.target.value.length === 4) tryPin(); } });
+  ["focusin", "focusout"].forEach((n) => document.addEventListener(n, (e) => { if (e.target.id === "pinInput") setTimeout(paintPin, 0); }));
+  // Using the page keeps it open; leaving it alone locks it.
+  ["click", "keydown", "scroll"].forEach((n) => document.addEventListener(n, () => { if (inStudio() && X.data?.private && !X.data.locked && Date.now() - (X.touched || 0) > 30000) { X.touched = Date.now(); if (Pass.get()) Pass.touch(); else lockNow(); } }, { passive: true }));
+  setInterval(() => { if (X.data?.private && !X.data.locked && !Pass.get()) { const seen = inStudio(); stop(); Pass.clear(); X.data = { storage: X.data.storage, locked: true, ready: true }; if (seen || document.getElementById("xTeaser")) rerender(); } }, 20000);
   document.addEventListener("input", (e) => { if (e.target.matches?.("[data-xedit]")) { const n = count(e.target.value), c = e.target.parentElement.querySelector(".xcount"); if (c) { c.textContent = `${n}/280`; c.classList.toggle("over", n > 280); } } });
   document.addEventListener("change", (e) => { if (e.target.id === "xTypeSel") location.hash = e.target.value ? "#/x/" + e.target.value : "#/x"; });
 
