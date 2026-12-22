@@ -27,9 +27,6 @@
     },
     "api/deals.js": {
       "maxDuration": 30
-    },
-    "api/lab.js": {
-      "maxDuration": 300
     }
   },
   "crons": [

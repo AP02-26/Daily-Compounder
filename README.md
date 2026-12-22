@@ -1,16 +1,17 @@
 # The Daily Compounder
 
-A daily portal for Indian business, startups and VC, private equity, high-impact policy, global news, live markets, a Consult Desk (daily case, concept and story), a VC/PE Academy, an AI-builder Skill Lab, a searchable deal tracker and an X Studio of post drafts.
+A daily portal for Indian business, startups and VC, private equity, high-impact policy, global news, live markets, a Consult Desk (daily case, concept and story), a VC/PE Academy, an AI-builder Skill Lab, a searchable deal tracker and an X Studio that writes finished posts.
 
-## How it works (v4)
+## How it works (v5)
 
 Everything runs on **Vercel**. GitHub only stores the code.
 
 | When | What happens | AI used |
 |---|---|---|
-| ~6 am IST daily (Vercel Cron) | **Morning edition**: reads ~60 feeds, merges duplicates, fetches publisher synopses, then the AI editor writes the must-knows with analysis, news, VC and PE desks, AI tools, insider reads and one headline-based practice case | 3 free Gemini calls |
-| Right after | **X Studio**: the planner picks ~25 different topics, the writer drafts them, a check sends weak ones back once and drops the rest | 5-6 free Gemini calls |
-| **Write 10 new** button (X Studio) | Another batch on new topics, up to 8 times a day. Earlier drafts stay | 2-3 free Gemini calls |
+| ~6 am IST daily (Vercel Cron) | **Morning edition**: reads over 40 feeds, merges duplicates, fetches publisher synopses, then the AI editor writes the must-knows with analysis, news, VC and PE desks, AI tools, insider reads and one headline-based practice case | 3 free Gemini calls |
+| Right after | **X Studio**, in 4 separate runs so one slow model can't sink the day: (1) find ideas in today's news and moments in new podcast episodes, (2-4) about 36 posts on different topics | about 20 free Gemini calls |
+| **Write 12 more** (X Studio) | Another batch on new topics, up to 8 times a day. Earlier posts stay | 3-6 free Gemini calls |
+| **Write about this** (X Studio) | Type a topic, paste an article link or a YouTube link. Two versions with sources in about a minute, up to 15 a day | 2-4 free Gemini calls |
 | Whenever someone opens the site and the edition is >90 min old | **Background refresh** of news, VC and PE desks. Visitors see the current edition instantly; the page updates itself when the new one is ready (new stories marked NEW) | Gemini Flash-Lite (2 calls) |
 | **Update now** button | Same refresh, on demand (at most every 12 minutes) | Flash-Lite |
 
@@ -36,6 +37,7 @@ Replace the old files with these. The old GitHub Actions workflow **must be dele
 Project → **Settings → Environment Variables**:
 - `GEMINI_API_KEY`: your key from https://aistudio.google.com (required)
 - Optional `CRON_SECRET`: any random text; protects the daily schedule endpoint.
+- `SHELF_KEY`: opens the library of ready posts (`lib/shelf.sealed.mjs`, encrypted because this repo is public). Don't delete it: without the key the library can't be read.
 - `STUDIO_PIN`: the 4-digit code that opens X Studio (only that page; the rest of the site stays open). Keep it here and never in the code, because this repo is public. To change it, edit the value and redeploy; everyone who was in is locked out. Five wrong tries block that visitor for 15 minutes. The page locks again when the tab is closed, after 20 idle minutes, or with the Lock button.
 
 ### 4. Redeploy
@@ -58,9 +60,13 @@ The first visit shows "Preparing today's edition…" for 2–4 minutes, then fil
 |---|---|
 | News sources | `config/feeds.mjs` |
 | Editorial rules and analysis depth | `lib/prompts.mjs` |
-| X Studio: evergreen topics | `lib/xtopics.mjs` |
-| X Studio: post types, how many of each, formats | `lib/xplan.mjs` (`TYPES`) |
-| X Studio: voice, example posts, banned phrases, quality rules | `lib/xwrite.mjs` |
+| X Studio: topic bank | `lib/xseeds.mjs` |
+| X Studio: post types and how many of each | `lib/xplan.mjs` (`TYPES`, `MORNING`, `REFRESH`) |
+| X Studio: voice, banned phrases, quality checks | `lib/xwrite.mjs` |
+| X Studio: podcasts it listens to | `config/podcasts.mjs` |
+| X Studio: blogs it looks topics up on | `lib/essays.mjs` |
+| X Studio: datasets behind the charts (World Bank) | `lib/xdatasets.mjs` |
+| X Studio: how often he can refresh or ask | `lib/xstudio.mjs` (`XRULES`) |
 | Consult Desk concepts, stories, keywords | `public/content/consult.js` |
 | Consult Desk cases and casebook page index | `public/content/cases.js` |
 | Stories per section | `lib/edition.mjs` (`OUT`) |
@@ -70,20 +76,25 @@ The first visit shows "Preparing today's edition…" for 2–4 minutes, then fil
 | Skill Lab guides | `public/content/skills.js` |
 | X Studio playbook, hooks, checklist | `public/content/xplaybook.js` |
 | The 42 post formats (why each works, how to use it, safety tag) | `public/content/xformats.js` |
-| Post graphics | `public/graphics.js` |
+| Charts and hand-drawn sketches | `public/postart.js` |
 | Look and feel | `public/styles.css` |
 
 ## Develop locally (optional, Node 20+)
 ```
 npm install
-npm test            # 79 end-to-end checks with simulated news + AI
+npm test            # 139 end-to-end checks with simulated news + AI
 npm run dev         # http://localhost:3000 with simulated data
 node test/dev-server.mjs --live   # real feeds + your GEMINI_API_KEY (basic mode without Blob)
 ```
 
 ## Notes
 - Summaries and drafts are AI-written from headlines and short publisher synopses, in its own words, and always link to the original.
-- X Studio never gives investment advice: drafts with advice-like wording, figures that aren't in their source, or invented personal stories are dropped before they reach the page.
+- **How an X post is made:** (1) facts first: Wikipedia, good blogs with an open search feed, the article itself, World Bank data; each fact keeps its source. (2) The best free model writes, with finished posts as the standard. (3) Code checks length, every sum, every figure, quotes, robotic phrasing and advice-like wording. (4) A second model reads each post as a stranger and scores it. (5) Weak ones are rewritten once, and whatever still fails is dropped. Flash-Lite never writes posts.
+- X Studio never gives investment advice, never writes about anyone's private life, and never invents things that happened to the author.
+- **Podcast clips:** YouTube's public feeds list new episodes; Gemini listens to one chapter and returns the exact seconds and words. Nothing is downloaded: the clip is recorded by hand from the link.
+- **Photos** come from Wikimedia Commons, Wikipedia articles and Flickr, only under licences that allow reuse; the credit line is shown under the post. The handwriting font (Kalam) is under the SIL Open Font License.
+- **Free storage limit:** Vercel's free Blob plan allows 10,000 reads and 2,000 writes a month and pauses the store for 30 days when that's crossed. The site counts its own use (see Sources & status) and slows itself down at 80%.
+- When the best free models are used up, X Studio waits for the 1:30 pm reset and then writes the rest of the day's posts.
 - Consult Desk cases are original. The two casebooks are referenced by page number only; their text isn't in this repo.
 - The edition day starts at 5:30 am IST (midnight UTC), just before the morning build.
 - Market data is delayed and indicative. Nothing here is investment advice.
