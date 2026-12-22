@@ -64,6 +64,11 @@ export default async function handler(req, res) {
       await Promise.all((q.get("u") || "").split(";;").map(async (u) => { try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", accept: "text/html,application/pdf,*/*" }, signal: AbortSignal.timeout(15000) }); const b = /html/.test(r.headers.get("content-type") || "") ? (await r.text()).match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim().slice(0, 90) : r.headers.get("content-type"); out[u] = `${r.status} ${b || ""}`; } catch (e) { out[u] = String(e.message || e); } }));
       return res.status(200).json(out);
     }
+    if (t === "wp") { // which blogs answer a feed search
+      const out = {}, B = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+      await Promise.all((q.get("h") || "").split(",").map(async (h) => { const s0 = Date.now(); try { const u = (/^http/.test(h) ? h : `https://${h}/?s=QQ&feed=rss2`).replace("QQ", encodeURIComponent(q.get("p") || "bank branches")); const r = await fetch(u, { headers: { "user-agent": B, accept: "application/rss+xml,application/xml,text/xml,*/*" }, signal: AbortSignal.timeout(12000) }); const b = await r.text(); const items = b.split("<item>").slice(1); out[h] = { st: r.status, ms: Date.now() - s0, n: items.length, items: items.slice(0, Number(q.get("k") || 5)).map((i) => `${((i.match(/<pubDate>([^<]*)/) || [])[1] || "").slice(5, 16)} | ${((i.match(/<title>(?:<!\[CDATA\[)?([^<\]]*)/) || [])[1] || "").slice(0, 90)} | ${((i.match(/<content:encoded>([\s\S]*?)<\/content:encoded>/) || [])[1] || "").length} | ${(i.match(/<link>([^<]*)/) || [])[1] || ""}`) }; } catch (e) { out[h] = `${Date.now() - s0}ms ${e.message}`; } }));
+      return res.status(200).json(out);
+    }
     if (t === "page") { const p = await readPage(q.get("u"), { ms: 12000, max: Number(q.get("n") || 3000) }); return res.status(200).json(p); }
     if (t === "titles") return res.status(200).json(Object.fromEntries(await Promise.all((q.get("p") || "").split(";;").map(async (x) => [x, (await wikiPage(x))?.title || null]))));
     if (t === "wsearch") return res.status(200).json(Object.fromEntries(await Promise.all((q.get("p") || "").split("|").map(async (x) => [x, await wikiSearch(x, 4)]))));
