@@ -249,8 +249,17 @@ check("the library opens only with the right key", unseal(seal({ a: 1 }, "k1"), 
 // free AI down: page explains, nothing lost
 sim.gemini = "all-quota"; await backdate(); const before = await xs();
 rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); await settle(); const xq = await xs();
-check("AI unavailable: old posts stay, reason shown, refresh not used up", xq.posts.length === before.posts.length && !!xq.lastError && xq.refreshesLeft === before.refreshesLeft, xq.lastError?.slice(0, 80));
-sim.gemini = "ok"; { const q = await xst(); q.usage = null; await writeJSON(X.XPATHS.state, q); } // (next day's allowance)
+check("allowance used up: old posts stay, the page says so, refresh not used up", xq.posts.length === before.posts.length && xq.waiting === true && xq.refreshesLeft === before.refreshesLeft);
+rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); check("another refresh says when it resets instead of trying", rr.json.status === "waiting" && /1:30/.test(rr.json.error));
+{ // a morning run that finds nothing left is not a failed try: the step stays for later
+  const q = await xst(); await writeJSON(X.XPATHS.state, { ...q, step: 2, tries: {}, run: null });
+  const { startX } = X; const r = await startX({ mode: "morning", background: false }); const a = await xst();
+  check("morning posts wait for the reset instead of being skipped", r.status === "failed" && a.step === 2 && !a.tries[2] && X.waiting(a), JSON.stringify({ r: r.status, step: a.step, t: a.tries }));
+  check("no more attempts until then", (await startX({ mode: "morning", background: false })).status === "fresh");
+  await writeJSON(X.XPATHS.state, { ...a, step: q.step, tries: q.tries, run: { ...a.run, dry: "2026-01-01" }, usage: null }); // (next day's allowance)
+  check("after the reset it writes again", !X.waiting(await xst()));
+}
+sim.gemini = "ok";
 // Wikipedia asks us to slow down: wait and carry on
 sim.wikiBusy = 2; { const { wikiPage } = await import("../lib/research.mjs"); check("a busy library is retried politely", (await wikiPage("Fresh Page " + Date.now()))?.text.length > 200); }
 

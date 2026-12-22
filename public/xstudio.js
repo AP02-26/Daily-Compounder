@@ -56,7 +56,7 @@ export function createStudio(ctx) {
     if (!X.data?.locked && pending()) startPolling();
     return X.data;
   }
-  const pending = () => X.data?.writing || (X.data?.step > 0 && X.data.step < X.data.steps);
+  const pending = () => X.data?.writing || (X.data?.step > 0 && X.data.step < X.data.steps && !X.data.waiting);
   function startPolling() {
     if (X.timer) return;
     const t0 = X.data?.writingSince ? Math.min(Date.now(), new Date(X.data.writingSince).getTime()) : Date.now(); X.since = t0;
@@ -194,8 +194,9 @@ export function createStudio(ctx) {
     if (d.writing) return `<section class="card xmore"><h3><span class="spin dark"></span> Writing ${d.writingMode === "morning" ? "today's posts" : "more posts"} · <span data-clock>${clock()}</span></h3><p class="small muted">It researches each topic, writes, then a second reader throws out the weak ones. Usually 2 to 4 minutes${d.writingMode === "morning" ? `, run ${Math.min((d.step || 0) + 1, d.steps)} of ${d.steps}` : ""}. New posts appear by themselves.</p></section>`;
     return `<details class="card xmore" ${wide() || X.types.size || X.steer || X.boxes.more ? "open" : ""} data-box="more"><summary>↻ Want more?</summary><div class="chips">${Object.entries(TYPE).map(([k, [l]]) => `<button class="chip ${X.types.has(k) ? "on" : ""}" data-x="type" data-t="${k}">${l}</button>`).join("")}</div>
       ${d.private ? `<input id="xSteer" maxlength="160" value="${esc(X.steer)}" placeholder="Optional: lean towards, e.g. pricing" />` : ""}
-      <button class="btn big" data-x="refresh" ${left ? "" : "disabled"}>↻ Write 12 more</button>
-      <div class="small muted">${X.types.size ? "Only the types you picked." : "Pick types, or leave it and it fills the gaps in what you've posted."} ${left} of ${d.refreshPerDay} left today.${d.step > 0 && d.step < d.steps ? " More of today's posts are still on their way." : ""}</div>
+      <button class="btn big" data-x="refresh" ${left && !d.waiting ? "" : "disabled"}>↻ Write 12 more</button>
+      <div class="small muted">${X.types.size ? "Only the types you picked." : "Pick types, or leave it and it fills the gaps in what you've posted."} ${left} of ${d.refreshPerDay} left today.${d.waiting ? "" : d.step > 0 && d.step < d.steps ? " More of today's posts are still on their way." : ""}</div>
+      ${d.waiting ? `<div class="xnote">The free AI allowance is used up for now. It resets at 1:30 pm${d.step < d.steps ? ", and the rest of today's posts are written then" : ""}. The library and everything already here still work.</div>` : ""}
       ${d.lastError ? `<div class="xnote">Last try didn't work: ${esc(d.lastError)}</div>` : ""}</details>`;
   }
   function mixBox() {
@@ -306,7 +307,7 @@ export function createStudio(ctx) {
     try {
       const r = await api({ action: "refresh", types: types || [...X.types], steer: X.steer });
       if (r.status === "started" || r.status === "running") { X.data = { ...X.data, writing: true, writingMode: r.mode, writingSince: r.since || new Date().toISOString(), lastError: null }; stop(); startPolling(); X.since = Date.now(); soft(); return; }
-      toast({ limit: `That's all ${r.limit} for today. They reset at 5:30 am.`, "too-soon": "Just finished one. Try again in a minute.", "no-storage": "This needs storage connected.", "no-ai": "No free AI key is set." }[r.status] || "Couldn't start: " + (r.error || r.status), 4500);
+      toast({ limit: `That's all ${r.limit} for today. They reset at 5:30 am.`, "too-soon": "Just finished one. Try again in a minute.", "no-storage": "This needs storage connected.", "no-ai": "No free AI key is set.", waiting: "The free AI allowance is used up. It resets at 1:30 pm." }[r.status] || "Couldn't start: " + (r.error || r.status), 4500);
     } catch (e) { toast(/401/.test(e.message) ? "Locked. Enter the code again." : "Couldn't reach the server.", 4000); }
   }
   async function ask() {

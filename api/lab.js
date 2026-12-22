@@ -1,7 +1,7 @@
 // Preview-only test bench (never merged to main). Answers only on preview deployments, which are behind Vercel login.
 const G = "https://generativelanguage.googleapis.com/v1beta";
 const UA = "DailyCompounder/1.0 (https://dailycompounder.vercel.app; personal study site)";
-const HOSTS = /^(?:[a-z]+\.)?(?:wikipedia\.org|wikimedia\.org|wikidata\.org|openverse\.org|openverse\.engineering|worldbank\.org|youtube\.com|finance\.yahoo\.com|news\.google\.com|api\.gdeltproject\.org|api\.openalex\.org|api\.semanticscholar\.org)$/;
+const HOSTS = /^(?:[a-z]+\.)?(?:wikipedia\.org|wikimedia\.org|wikidata\.org|openverse\.org|openverse\.engineering|worldbank\.org|youtube\.com|finance\.yahoo\.com|news\.google\.com|api\.gdeltproject\.org|api\.openalex\.org|api\.semanticscholar\.org|staticflickr\.com)$/;
 const cut = (s, n) => String(s || "").slice(0, n);
 async function gem(model, body, ms = 200000) {
   const t = Date.now();
@@ -33,7 +33,7 @@ export default async function handler(req, res) {
       const s = Date.now(), r = await fetch(u, { headers: { "user-agent": q.get("ua") === "b" ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" : UA, "accept-language": "en", cookie: "SOCS=CAI" }, signal: AbortSignal.timeout(20000) });
       const b = await r.text(); const from = Number(q.get("from") || 0), n = Number(q.get("n") || 6000);
       if (q.get("re")) return res.status(200).json({ status: r.status, ms: Date.now() - s, len: b.length, m: [...b.matchAll(new RegExp(q.get("re"), "g"))].slice(0, 60).map((m) => m[1] ?? m[0]) });
-      return res.status(200).json({ status: r.status, ms: Date.now() - s, type: r.headers.get("content-type"), len: b.length, body: b.slice(from, from + n) });
+      return res.status(200).json({ status: r.status, ms: Date.now() - s, type: r.headers.get("content-type"), cors: r.headers.get("access-control-allow-origin"), len: b.length, body: b.slice(from, from + n) });
     }
     if (t === "ping") { // which models answer on the free tier
       const out = {};
