@@ -264,7 +264,7 @@ export function createStudio(ctx) {
       const seen = new Set(), l = [...all, ...lib].filter((p) => p.type === tab && !seen.has(p.id) && seen.add(p.id));
       main = `<p class="xs-intro"><b>${TYPE[tab][0]}.</b> ${TYPE[tab][1]}</p>` + (l.length ? paged(l.sort((a, b) => (live(b) ? 1 : 0) - (live(a) ? 1 : 0))) : `<div class="empty">None right now. Pick this type under <b>Want more?</b> and write 12 more.</div>`);
     }
-    return `<div class="xs-top"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Finished posts. Copy, attach the picture, post.</p></div><div class="xs-top-b"><button class="btn ghost" data-x="all">${X.all ? "Collapse threads" : "Open all threads"}</button>${X.data.private ? `<button class="btn ghost" data-x="lock">🔒 Lock</button>` : ""}</div></div>
+    return `<div class="xs-top"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Finished posts. Copy, attach the picture, post.</p></div><div class="xs-top-b"><button class="btn ghost" data-x="all">${X.all ? "Close threads" : "Open threads"}</button>${X.data.private ? `<button class="btn ghost" data-x="lock">🔒 Lock</button>` : ""}</div></div>
       <div class="xs">${nav}<div class="xs-feed">${main}${more ? `<button class="btn ghost xs-more" data-x="showmore">Show more</button>` : ""}</div><div class="xs-right"><div class="xs-do">${askBox()}${moreBox()}</div><aside class="xs-side">${mixBox()}${voiceBox()}
         <section class="card small"><b>Always true here.</b> No investment advice, no invented events, and every figure comes from the sources under the post. They're written with AI, so read the source before you post.<br><br><a href="#/x/formats">Format library</a></section></aside></div></div>`;
   }
