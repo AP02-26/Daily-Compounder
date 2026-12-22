@@ -1,0 +1,41 @@
+// Preview-only test bench (never merged to main). Answers only on preview deployments, which are behind Vercel login.
+const G = "https://generativelanguage.googleapis.com/v1beta";
+const UA = "DailyCompounder/1.0 (https://dailycompounder.vercel.app; personal study site)";
+const HOSTS = /^(?:[a-z]+\.)?(?:wikipedia\.org|wikimedia\.org|wikidata\.org|openverse\.org|openverse\.engineering|worldbank\.org|youtube\.com|finance\.yahoo\.com|news\.google\.com)$/;
+const cut = (s, n) => String(s || "").slice(0, n);
+async function gem(model, body, ms = 200000) {
+  const t = Date.now();
+  const r = await fetch(`${G}/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
+  const d = await r.json().catch(() => ({}));
+  return { status: r.status, ms: Date.now() - t, error: d.error ? { message: cut(d.error.message, 500), details: cut(JSON.stringify(d.error.details || ""), 900) } : undefined, text: (d.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join(""), finish: d.candidates?.[0]?.finishReason, grounding: d.candidates?.[0]?.groundingMetadata, urlc: d.candidates?.[0]?.urlContextMetadata, usage: d.usageMetadata };
+}
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  if (process.env.VERCEL_ENV !== "preview" && !process.env.LAB_LOCAL) return res.status(404).json({ error: "not found" });
+  const q = new URL(req.url, "http://x").searchParams, t = q.get("t");
+  try {
+    if (t === "models") {
+      const d = await (await fetch(`${G}/models?pageSize=300&key=${process.env.GEMINI_API_KEY}`)).json();
+      return res.status(200).json((d.models || []).filter((m) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m) => `${m.name.replace("models/", "")} in:${m.inputTokenLimit} out:${m.outputTokenLimit}`));
+    }
+    if (t === "search") {
+      const r = await gem(q.get("m"), { contents: [{ role: "user", parts: [{ text: q.get("p") || "Find 6 specific, recent, sourced facts with numbers about how Zara (Inditex) keeps unsold stock low versus H&M. One line each with year." }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: 3000, temperature: 0.3 } }, 120000);
+      if (r.grounding) r.grounding = { queries: r.grounding.webSearchQueries, chunks: (r.grounding.groundingChunks || []).map((c) => c.web), supports: (r.grounding.groundingSupports || []).length };
+      return res.status(200).json(r);
+    }
+    if (t === "urlc") return res.status(200).json(await gem(q.get("m"), { contents: [{ role: "user", parts: [{ text: `Read ${q.get("u")} and list the 8 most useful facts with numbers.` }] }], tools: [{ url_context: {} }], generationConfig: { maxOutputTokens: 3000 } }, 120000));
+    if (t === "get") {
+      const u = new URL(q.get("u"));
+      if (!HOSTS.test(u.hostname)) return res.status(400).json({ error: "host not allowed" });
+      const s = Date.now(), r = await fetch(u, { headers: { "user-agent": q.get("ua") === "b" ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" : UA, "accept-language": "en", cookie: "SOCS=CAI" }, signal: AbortSignal.timeout(20000) });
+      const b = await r.text(); const from = Number(q.get("from") || 0), n = Number(q.get("n") || 6000);
+      if (q.get("re")) return res.status(200).json({ status: r.status, ms: Date.now() - s, len: b.length, m: [...b.matchAll(new RegExp(q.get("re"), "g"))].slice(0, 60).map((m) => m[1] ?? m[0]) });
+      return res.status(200).json({ status: r.status, ms: Date.now() - s, type: r.headers.get("content-type"), len: b.length, body: b.slice(from, from + n) });
+    }
+    if (t === "yt") {
+      const parts = [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${q.get("v")}` }, video_metadata: { ...(q.get("s") ? { start_offset: `${q.get("s")}s` } : {}), ...(q.get("e") ? { end_offset: `${q.get("e")}s` } : {}), fps: Number(q.get("fps") || 0.2) } }, { text: q.get("p") || "Transcribe the most interesting 45-90 seconds of this clip word for word with start and end timestamps (measured from the beginning of the full video), say who is speaking, and explain in one sentence why it is interesting. Reply as JSON {start, end, speaker, words, why}." }];
+      return res.status(200).json(await gem(q.get("m"), { contents: [{ role: "user", parts }], generationConfig: { maxOutputTokens: 4000, temperature: 0.3, mediaResolution: "MEDIA_RESOLUTION_LOW" } }, 240000));
+    }
+    return res.status(400).json({ error: "unknown test" });
+  } catch (e) { return res.status(200).json({ error: String(e.message || e) }); }
+}
