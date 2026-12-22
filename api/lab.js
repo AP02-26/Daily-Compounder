@@ -37,6 +37,20 @@ export default async function handler(req, res) {
       await Promise.all((q.get("m") || "").split(",").map(async (m) => { const r = await gem(m, { contents: [{ role: "user", parts: [{ text: "Reply with the single word ok." }] }], generationConfig: { maxOutputTokens: 200 } }, 60000).catch((e) => ({ status: 0, error: { message: String(e.message) } })); out[m] = `${r.status} ${r.ms}ms ${r.error ? cut(r.error.message, 160) + " " + cut(r.error.details, 300) : cut(r.text, 40)}`; }));
       return res.status(200).json(out);
     }
+    if (t === "chan") { // resolve @handles to channel ids and look at their latest long videos
+      const out = {};
+      await Promise.all((q.get("h") || "").split(",").map(async (h) => {
+        try {
+          const r = await fetch(`https://www.youtube.com/@${h}`, { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "accept-language": "en", cookie: "SOCS=CAI" }, signal: AbortSignal.timeout(20000) });
+          const b = await r.text(), id = (b.match(/"externalId":"(UC[\w-]{22})"/) || [])[1];
+          if (!id) { out[h] = `${r.status} no id`; return; }
+          const x = await (await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`, { headers: { "user-agent": UA } })).text();
+          const es = x.split("<entry>").slice(1).filter((e) => !/\/shorts\//.test(e));
+          out[h] = { id, name: (x.match(/<title>([^<]*)/) || [])[1], long: es.length, latest: es.slice(0, Number(q.get("k") || 3)).map((e) => ({ v: (e.match(/<yt:videoId>([^<]+)/) || [])[1], t: (e.match(/<title>([^<]*)/) || [])[1], d: (e.match(/<published>([^<]{10})/) || [])[1], views: Number((e.match(/views="(\d+)"/) || [])[1] || 0), chapters: ((e.match(/<media:description>([\s\S]*?)<\/media:description>/) || [])[1] || "").split("\n").filter((l) => /\b\d{1,2}:\d{2}\b/.test(l)).length })) };
+        } catch (e) { out[h] = String(e.message || e); }
+      }));
+      return res.status(200).json(out);
+    }
     if (t === "yt") {
       const parts = [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${q.get("v")}` }, video_metadata: { ...(q.get("s") ? { start_offset: `${q.get("s")}s` } : {}), ...(q.get("e") ? { end_offset: `${q.get("e")}s` } : {}), fps: Number(q.get("fps") || 0.2) } }, { text: q.get("p") || "Transcribe the most interesting 45-90 seconds of this clip word for word with start and end timestamps (measured from the beginning of the full video), say who is speaking, and explain in one sentence why it is interesting. Reply as JSON {start, end, speaker, words, why}." }];
       return res.status(200).json(await gem(q.get("m"), { contents: [{ role: "user", parts }], generationConfig: { maxOutputTokens: 4000, temperature: 0.3, mediaResolution: "MEDIA_RESOLUTION_LOW" } }, 240000));
