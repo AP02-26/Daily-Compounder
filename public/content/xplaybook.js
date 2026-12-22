@@ -2,17 +2,20 @@
 // Descriptions of creators are general observations of their public style, written in our own words.
 
 export const CATEGORY_INFO = {
-  news: { label: "News, simplified", short: "News", tip: "Story first, then what happened in plain words, then why anyone should care. One idea per post." },
-  opinion: { label: "Opinion / hot take", short: "Opinion", tip: "Take a clear position, give one strong reason, acknowledge the best counter-argument. Never about where a stock is headed." },
-  explainer: { label: "Explainers with a graphic", short: "Explainers", tip: "Teach one concept through today's news. Checklists, ladders and skill trees get saved; a worked example with illustrative numbers and an image does best." },
-  company: { label: "Company analysis", short: "Companies", tip: "Business model, how it makes money, what today's news changes, what to watch. Analysis, never a recommendation." },
-  casestudy: { label: "Case studies & business stories", short: "Case studies", tip: "Hook, setup, turning point, lesson. Stories are remembered far longer than facts." },
-  journey: { label: "Build in public: your journey", short: "Journey", tip: "Weekly recaps, year-in-review and before/after posts build a following that trusts you. Fill every [blank] with your real details only." },
-  ai: { label: "AI: how it's changing work", short: "AI", tip: "Practical and specific beats hype. Learning posts are templates: fill the [brackets] with what you actually did." },
-  data: { label: "Data-driven posts & charts", short: "Data", tip: "Lead with the most surprising number, add context in one line, attach the chart. Every number must be sourced." },
-  engagement: { label: "Polls, quizzes & debates", short: "Engagement", tip: "Easy to answer, interesting to argue about. Reply to people who respond; that's what grows an account." },
-  humor: { label: "Humor & satire", short: "Humor", tip: "Relatable situations from MBA, finance and startup life. Punch at situations, never at people." },
-  resources: { label: "Resources & curated lists", short: "Resources", tip: "Lists get saved and shared. Give each item a one-line reason it's worth someone's time." },
+  news: { label: "Current affairs", short: "Current affairs", tip: "Don't report the story, people have seen it. Pick the one odd detail and say what you make of it." },
+  secondorder: { label: "Second-order effects", short: "2nd-order effects", tip: "Skip the obvious winner and loser. Who two steps away has to change what they do?" },
+  opinion: { label: "Takes", short: "Takes", tip: "Something a sensible person could disagree with, and one reason. Say which part you're unsure about." },
+  explainer: { label: "Finance concepts", short: "Finance concept", tip: "One idea, one everyday picture. If your cousin wouldn't get it, make it simpler." },
+  consulting: { label: "Consulting & strategy", short: "Consulting", tip: "Show the thinking on a small, real situation. Nobody saves a definition of MECE." },
+  company: { label: "How a business works", short: "Businesses", tip: "The surprising bit of how a company makes money. Never whether its shares are worth buying." },
+  casestudy: { label: "Business stories", short: "Stories", tip: "Start in the middle. Let people work out the lesson themselves." },
+  everyday: { label: "Everyday economics", short: "Everyday", tip: "Notice the business logic in ordinary things. These travel furthest because everyone has seen them." },
+  ai: { label: "AI at work", short: "AI", tip: "What you'd tell a friend to try, and where it falls short." },
+  data: { label: "Numbers & charts", short: "Charts", tip: "Point at one number. The chart does the rest." },
+  engagement: { label: "Polls & debates", short: "Polls & debates", tip: "Easy to answer, fun to argue. Reply to everyone who answers; that's how accounts grow." },
+  humor: { label: "Humour", short: "Humour", tip: "Dry and specific. If you have to explain it, skip it. Never about a real person or community." },
+  journey: { label: "My learning log", short: "Learning log", tip: "Only true things. Fill in the [brackets] or don't post it." },
+  resources: { label: "Useful resources", short: "Resources", tip: "One good thing and exactly which part to read." },
 };
 
 export const PLAYBOOK = [
@@ -44,22 +47,22 @@ export const PLAYBOOK = [
 ];
 
 export const HOOKS = [
-  { name: "The surprising number", how: "Open with one specific, sourced figure that breaks expectations.", example: "[X] Indian startups raised money this week. Only [Y] raised more than $20M. Here's what that tells us." },
-  { name: "The curiosity gap", how: "Promise an answer the reader can only get by reading on.", example: "Most PE returns in India don't come from buying cheap. They come from something boring." },
+  { name: "The surprising number", how: "Open with one specific, sourced figure that breaks expectations.", example: "[X] Indian startups raised money this week. Only [Y] raised more than $20M." },
+  { name: "The curiosity gap", how: "Promise an answer the reader can only get by reading on.", example: "Most PE returns in India don't come from buying cheap. They come from the company just growing." },
   { name: "Story first", how: "Start with a scene, a person or a moment, then zoom out.", example: "Picture a kirana owner in Indore getting a working-capital loan approved on WhatsApp in minutes. That's the bet behind [company]." },
   { name: "Myth vs reality", how: "State a common belief, then correct it with evidence.", example: "'A ₹1,000 crore valuation means the founders are rich.' Not quite." },
   { name: "The question", how: "Ask something the reader has an opinion on.", example: "Would you rather own 10% of a profitable D2C brand or 1% of a unicorn?" },
   { name: "The framework", how: "Name a simple model and walk through it.", example: "The 3 sources of PE returns, explained with one Indian deal." },
-  { name: "The contrarian take", how: "Disagree with the consensus, then earn it with reasoning.", example: "Everyone's celebrating this IPO. The DRHP tells a more careful story." },
+  { name: "The contrarian take", how: "Disagree with the consensus, then earn it with reasoning.", example: "Page 34 of the DRHP is less cheerful than the press release." },
   { name: "The list", how: "Promise a specific number of useful items.", example: "5 terms every VC intern should understand before day one." },
-  { name: "Before / after", how: "Show change over time to make a trend tangible.", example: "[Year]: [company] was a [size] business. Today: [size]. Here's what changed." },
-  { name: "The lesson learned", how: "Share what you learned, specifically, and what you'd do differently.", example: "I built my first Claude Skill this week. Three things surprised me." },
+  { name: "Before / after", how: "Show change over time to make a trend tangible.", example: "[Year]: [company] was a [size] business. Today: [size]. One contract did most of it." },
+  { name: "The lesson learned", how: "Share what you learned, specifically, and what you'd do differently.", example: "I built my first Claude Skill this week. Most of the work was writing one good sentence." },
 ];
 
 export const CHECKLIST = [
   "No investment advice: no buy/sell/hold, no price targets, no 'this will go up'.",
   "Every number traces back to a source you've read; link it in a reply.",
-  "Rewrite in your own words and add one thought that's genuinely yours.",
+  "Change it until it sounds like something you'd say out loud. Add one thought that's yours.",
   "First line works on its own (that's all most people see).",
   "Each post under 280 characters; threads numbered or clearly flowing.",
   "Graphic is readable on a phone; add alt text when you upload it.",

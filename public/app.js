@@ -2,9 +2,8 @@ import { LESSONS, TRACKS } from "./content/academy.js";
 import { LEVELS } from "./content/skills.js";
 import { GLOSSARY, lookup } from "./content/glossary.js";
 import { GUESSTIMATES } from "./content/reps.js";
-import { PLAYBOOK, HOOKS, CHECKLIST, CATEGORY_INFO } from "./content/xplaybook.js";
-import { FORMATS, formatById } from "./content/xformats.js";
-import { drawGraphic } from "./graphics.js";
+import { createStudio } from "./xstudio.js";
+import { createConsult } from "./consultdesk.js";
 
 // ───────────────────────── compatibility (older phones) ─────────────────────────
 if (typeof AbortSignal !== "undefined" && !AbortSignal.timeout) {
@@ -23,12 +22,12 @@ const LS = {
 const S = {
   edition: null, meta: null, viewing: null, markets: null, newLinks: new Set(), polling: null, pollStart: 0,
   read: new Set(LS.get("read", [])), saved: LS.get("saved", {}), lessons: LS.get("lessons", {}),
-  steps: LS.get("steps", {}), quiz: LS.get("quiz", {}), used: LS.get("xused", {}),
+  steps: LS.get("steps", {}), quiz: LS.get("quiz", {}), deals: null,
   prefs: { name: "", level: 2, handle: "", ...LS.get("prefs", {}) },
 };
 const persist = () => {
   LS.set("read", [...S.read].slice(-1500)); LS.set("saved", S.saved); LS.set("lessons", S.lessons);
-  LS.set("steps", S.steps); LS.set("quiz", S.quiz); LS.set("prefs", S.prefs); LS.set("xused", S.used);
+  LS.set("steps", S.steps); LS.set("quiz", S.quiz); LS.set("prefs", S.prefs);
 };
 
 // ───────────────────────── helpers ─────────────────────────
@@ -155,11 +154,8 @@ async function loadEdition({ poll = false } = {}) {
   if (r.empty) { S.edition = null; return false; }
   delete r._meta;
   const changed = !S.edition || S.edition.generatedAt !== r.generatedAt;
-  // A separate X Studio run updates the drafts without changing the edition's timestamp.
-  const xChanged = !changed && (S.edition?.xstudio?.generatedAt || null) !== (r.xstudio?.generatedAt || null);
   if (changed) { markNew(r); S.edition = r; }
-  else if (xChanged) S.edition = r;
-  return changed ? true : xChanged ? "x" : false;
+  return changed;
 }
 function startPolling() {
   if (S.polling) return;
@@ -172,8 +168,11 @@ function startPolling() {
       if (changed) {
         stopPolling();
         const n = before ? [...S.newLinks].length : 0;
-        toast(changed === "x" ? (S.edition.xstudio?.posts?.length ? "Today's X Studio drafts are ready" : "X Studio drafts will be retried shortly") : before ? (n ? `Updated: ${n} new stor${n === 1 ? "y" : "ies"} (marked NEW)` : "Updated with the latest edition") : "Today's edition is ready");
-        renderHeader(); route(); return;
+        toast(before ? (n ? `Updated: ${n} new stor${n === 1 ? "y" : "ies"} (marked NEW)` : "Updated with the latest edition") : "Today's edition is ready");
+        renderHeader(); route();
+        // Today's drafts start being written once the morning edition is saved.
+        setTimeout(() => studio.load().then(() => { if (["x", "today", ""].includes(currentRoute())) route(); }), 6000);
+        return;
       }
       if (!S.meta.refreshing) {
         stopPolling();
@@ -194,7 +193,7 @@ function renderRefreshBar() {
   const s = Math.round((Date.now() - S.pollStart) / 1000);
   const mode = S.meta?.refreshMode;
   bar.hidden = false;
-  bar.innerHTML = `<span class="spin"></span> ${mode === "deep" ? "Preparing today's full edition (analysis, desks and X Studio drafts). This takes 2–4 minutes" : mode === "x" ? "Writing today's X Studio drafts. This takes 2–4 minutes" : "Fetching the latest stories and rewriting them. About a minute"} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} — you can keep reading.`;
+  bar.innerHTML = `<span class="spin"></span> ${mode === "deep" ? "Preparing today's full edition (news, analysis and the desks). This takes 2–4 minutes" : "Fetching the latest stories and rewriting them. About a minute"} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} — you can keep reading.`;
   setUpdateBtn(true);
 }
 function setUpdateBtn(busy) {
@@ -330,6 +329,10 @@ function quizHTML(lesson, ctx) {
     ${ans != null ? `<div class="explain">${ans === q.answer ? "✓ Correct. " : "Not quite. "}${esc(q.explain)} <a href="#/academy/${lesson.id}">Lesson →</a></div>` : ""}`;
 }
 
+const currentRoute = () => location.hash.replace(/^#\/?/, "").split("/")[0];
+const studio = createStudio({ S, LS, esc, toast, getJSON, fmtTime, fmtDate, ago, rerender: () => route() });
+const consult = createConsult({ S, LS, esc, dayIndex, toast, rerender: () => route() });
+
 // ───────────────────────── views ─────────────────────────
 function banners(ed, { archive = false } = {}) {
   const b = [];
@@ -345,11 +348,10 @@ function viewToday(ed, { archive = false } = {}) {
   const lesson = rot(LESSONS);
   const peLesson = rot(PE_LESSONS, 3);
   const g = rot(GUESSTIMATES);
-  const posts = ed.xstudio?.posts || [];
   const allDeals = [...(ed.vc?.deals || []), ...(ed.pe?.deals || [])];
   return `${banners(ed, { archive })}
     <div class="grid g-2-1">${briefCard(ed)}${marketsCard()}</div>
-    <section class="card"><div class="card-h"><h3><i style="background:var(--vio)"></i>Today's deals · VC &amp; PE</h3><span class="meta"><a class="more" href="#/vc">VC Desk →</a> &nbsp; <a class="more" href="#/pe">PE Desk →</a></span></div>
+    <section class="card"><div class="card-h"><h3><i style="background:var(--vio)"></i>Today's deals · VC &amp; PE</h3><span class="meta"><a class="more" href="#/vc">VC Desk →</a> &nbsp; <a class="more" href="#/pe">PE Desk →</a> &nbsp; <a class="more" href="#/deals">All deals →</a></span></div>
       ${ed.vc?.pulse ? `<div class="pulse-box"><b>VC pulse:</b> ${highlight(ed.vc.pulse)}</div>` : ""}${ed.pe?.pulse ? `<div class="pulse-box pe" style="margin-top:8px"><b>PE pulse:</b> ${highlight(ed.pe.pulse)}</div>` : ""}
       <div style="margin-top:14px">${dealsTable(allDeals, 8, { showDesk: true })}</div></section>
     <div class="grid g-2">
@@ -358,15 +360,14 @@ function viewToday(ed, { archive = false } = {}) {
       ${card("Business & Markets", "sat", `${ed.business?.length || 0} stories`, list((ed.business || []).slice(0, 3)), "#/news/business")}
       ${card("Policy & Politics", "crim", "business-impact only", list((ed.policy || []).slice(0, 3)), "#/news/policy")}
     </div>
+    ${archive ? "" : consult.teaser()}
     <div class="grid g-4">
       <section class="card x"><div class="k">Academy · lesson of the day</div><h4>${esc(lesson.title)}</h4><p>${esc(lesson.summary)}</p><div class="row-btns"><a class="btn teal" href="#/academy/${lesson.id}">Read · ${lesson.mins} min</a></div></section>
       <section class="card x pe-concept"><div class="k">PE concept of the day</div><h4>${esc(peLesson.title)}</h4><p>${esc(peLesson.summary)}</p><div class="row-btns"><a class="btn navy" href="#/academy/${peLesson.id}">Learn · ${peLesson.mins} min</a></div></section>
       <section class="card x" id="todayQuiz">${quizHTML(lesson, "today")}</section>
       <section class="card x"><div class="k">Guesstimate · 7 minutes</div><h4>${esc(g.q)}</h4><details><summary class="small muted" style="cursor:pointer;margin-top:6px">Show a structure</summary><p style="margin-top:6px">${esc(g.hint)}</p></details></section>
     </div>
-    <section class="card xteaser"><div class="card-h"><h3><i style="background:var(--ink)"></i>X Studio · today's post drafts</h3><a class="more" href="#/x">Open X Studio →</a></div>
-      ${posts.length ? `<div class="xt-grid">${["news", "explainer", "data", "engagement"].map((c) => posts.find((p) => p.category === c)).filter(Boolean).map((p) => `<a class="xt" href="#/x/${p.category}"><span class="k">${esc(CATEGORY_INFO[p.category]?.label || p.category)}</span><span class="xt-text">${esc(p.text.slice(0, 140))}${p.text.length > 140 ? "…" : ""}</span></a>`).join("")}</div><div class="small muted" style="margin-top:8px">${posts.length} drafts across ${new Set(posts.map((p) => p.category)).size} formats, with hooks explained and graphics ready to download.</div>` : `<div class="muted small">Drafts are written with the morning edition.</div>`}
-    </section>
+    ${archive ? "" : `<section class="card xteaser"><div class="card-h"><h3><i style="background:var(--ink)"></i>X Studio · three to post today</h3><a class="more" href="#/x">Open X Studio →</a></div><div id="xTeaser">${studio.teaser()}</div></section>`}
     <div class="grid g-2">
       ${card("Global", "teal", "what moves Indian markets", list((ed.global || []).slice(0, 4)), "#/news/global")}
       ${card("Insider reads", "ink", "essays from investors", list((ed.insider || []).slice(0, 3)))}
@@ -381,7 +382,7 @@ function viewVC(ed) {
   return `<div><h2 class="section-title">VC Desk</h2><p class="section-sub">Every startup funding round, acquisition, fund launch and IPO filing in today's news, and how an analyst would think about it.</p></div>
     ${banners(ed)}
     ${ed.vc?.pulse ? `<div class="pulse-box"><b>Deal-flow pulse:</b> ${highlight(ed.vc.pulse)}</div>` : ""}
-    <section class="card"><div class="card-h"><h3><i style="background:var(--vio)"></i>Deals tracker</h3><div class="chips">${types.map((t) => `<button class="chip ${t === filt ? "on" : ""}" data-dealfilter="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>${dealsTable(deals.filter((d) => filt === "All" || d.type === filt))}</section>
+    <section class="card"><div class="card-h"><h3><i style="background:var(--vio)"></i>Today's deals <a class="more" style="font-family:var(--sans);margin-left:8px" href="#/deals">Search all past deals →</a></h3><div class="chips">${types.map((t) => `<button class="chip ${t === filt ? "on" : ""}" data-dealfilter="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>${dealsTable(deals.filter((d) => filt === "All" || d.type === filt))}</section>
     ${dealOfDayHTML(ed.vc?.dealOfDay)}
     <div class="grid g-2-1">
       ${card("Startup, VC & M&A stories", "vio", `${ed.vc?.stories?.length || 0} stories`, list(ed.vc?.stories))}
@@ -398,7 +399,7 @@ function viewPE(ed) {
   return `<div><h2 class="section-title">PE Desk</h2><p class="section-sub">Buyouts, growth stakes, exits, fundraises and private credit, plus the concepts behind them.</p></div>
     ${banners(ed)}
     ${ed.pe?.pulse ? `<div class="pulse-box pe"><b>PE pulse:</b> ${highlight(ed.pe.pulse)}</div>` : ""}
-    <section class="card"><div class="card-h"><h3><i style="background:var(--navy)"></i>PE deals tracker</h3><span class="meta">${ed.pe?.deals?.length || 0} deals</span></div>${dealsTable(ed.pe?.deals)}</section>
+    <section class="card"><div class="card-h"><h3><i style="background:var(--navy)"></i>Today's PE deals <a class="more" style="font-family:var(--sans);margin-left:8px" href="#/deals">Search all past deals →</a></h3><span class="meta">${ed.pe?.deals?.length || 0} deals</span></div>${dealsTable(ed.pe?.deals)}</section>
     ${dealOfDayHTML(ed.pe?.dealOfDay, { pe: true })}
     <div class="grid g-2-1">
       ${card("Private equity stories", "navy", `${ed.pe?.stories?.length || 0} stories`, list(ed.pe?.stories))}
@@ -419,85 +420,24 @@ function viewNews(ed, tab = "business") {
     <section class="card">${list(ed[tab] || [])}</section>`;
 }
 
-// ───────────────────────── X Studio ─────────────────────────
-function charCount(t) { // X counts links as 23 and most emoji as 2
-  return [...String(t || "").replace(/https?:\/\/\S+/g, "x".repeat(23))].reduce((n, ch) => n + (ch.codePointAt(0) > 0x2000 && /\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0);
+// ───────────────────────── deal tracker ─────────────────────────
+const DF = { q: "", desk: "", type: "" };
+async function viewDeals() {
+  if (!S.deals) { try { S.deals = await getJSON("/api/deals"); } catch (e) { return `<div class="empty">Couldn't load the deals (${esc(e.message)}).</div>`; } }
+  const all = S.deals.deals || [], types = [...new Set(all.map((d) => d.type).filter(Boolean))].sort();
+  return `<div class="grid g-2-1" style="align-items:end"><div><h2 class="section-title">Deal tracker</h2><p class="section-sub">Every deal this site has picked up${S.deals.since ? ` since ${new Date(S.deals.since + "T12:00:00+05:30").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}` : ""}. It grows each day, so by interview season you'll have your own database.</p></div><div style="text-align:right"><a class="more" href="#/vc">VC Desk</a> &nbsp; <a class="more" href="#/pe">PE Desk</a></div></div>
+    <section class="card"><div class="dealbar"><input id="dq" type="search" placeholder="Search company, investor or sector" value="${esc(DF.q)}" /><select id="ddesk"><option value="">VC and PE</option><option value="vc" ${DF.desk === "vc" ? "selected" : ""}>VC</option><option value="pe" ${DF.desk === "pe" ? "selected" : ""}>PE</option></select><select id="dtype"><option value="">All types</option>${types.map((t) => `<option ${DF.type === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div><div id="dealRows">${dealRows()}</div></section>`;
 }
-function postText(p) {
-  if (p.format === "poll" && p.poll) return `${p.text}\n\nPoll: ${p.poll.question}\n${p.poll.options.map((o, i) => `${i + 1}. ${o}`).join("\n")}`;
-  return [p.text, ...(p.thread || [])].join("\n\n");
+function dealRows() {
+  const q = DF.q.trim().toLowerCase();
+  const l = (S.deals?.deals || []).filter((d) => (!DF.desk || d.desk === DF.desk) && (!DF.type || d.type === DF.type) && (!q || [d.company, d.investors, d.sector, d.about, d.round].join(" ").toLowerCase().includes(q)));
+  if (!l.length) return `<div class="empty">No deals match.</div>`;
+  const sized = l.filter((d) => d.usd), sum = sized.reduce((a, d) => a + d.usd, 0);
+  return `<div class="small muted" style="margin:10px 0">${l.length} deal${l.length > 1 ? "s" : ""}${sized.length ? ` · about $${sum >= 1000 ? (sum / 1000).toFixed(1) + "B" : Math.round(sum) + "M"} disclosed across ${sized.length}` : ""}</div>
+    <table class="tbl"><thead><tr><th>Date</th><th>Company</th><th>Type</th><th>Amount</th><th class="hide-sm">Investors / buyer</th><th class="hide-sm">Sector</th></tr></thead><tbody>${l.slice(0, 300).map((d) => `<tr><td class="small muted" style="white-space:nowrap">${new Date(d.day + "T12:00:00+05:30").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</td><td><a class="co" href="${esc(d.link)}" target="_blank" rel="noopener">${esc(d.company)}</a>${d.about ? `<div class="sub">${esc(d.about)}</div>` : ""}</td><td><span class="pill ${esc((d.type || "").split(/[ /]/)[0])}">${esc(d.type)}</span>${d.round ? `<div class="sub">${esc(d.round)}</div>` : ""}</td><td class="num">${esc(d.amount || "—")}</td><td class="hide-sm">${esc(d.investors)}</td><td class="hide-sm sub">${esc(d.sector)}</td></tr>`).join("")}</tbody></table>`;
 }
-function postCard(p, ed) {
-  const used = S.used[`${edDay(ed)}:${p.id}`];
-  const tweets = [p.text, ...(p.thread || [])];
-  const style = p.style && p.style !== "Original" ? `<span class="xstyle">${esc(p.style)} style</span>` : "";
-  const fmt = p.format === "thread" ? `Thread · ${tweets.length} posts` : p.format === "poll" ? "Poll" : "Single post";
-  const f = p.formatId ? formatById(p.formatId) : null;
-  return `<article class="xpost ${used ? "used" : ""}" id="post-${esc(p.id)}">
-    <div class="xpost-h"><div><div class="xangle">${esc(p.angle || "")}</div><div class="xmeta"><span class="xfmt">${fmt}</span>${style}${f ? `<a class="xformat" href="#/x/formats" data-fmt="${f.n}" title="${esc(f.why)}">#${f.n} ${esc(f.name)}</a>` : ""}</div></div>${used ? '<span class="xused">Posted ✓</span>' : ""}</div>
-    ${p.flags?.length ? `<div class="xflag">⚠ Contains "${esc(p.flags[0])}", which could read as investment advice. Reword before posting.</div>` : ""}
-    ${p.verify?.length ? `<div class="xverify">Uses "${esc(p.verify[0])}": only keep it if the source actually confirms it.</div>` : ""}
-    ${p.blanks ? `<div class="xverify">Template: replace every [bracket] with your real details before posting.</div>` : ""}
-    <div class="xtweets">${tweets.map((t, i) => { const n = charCount(t); return `<div class="xtweet"><div class="xtext">${esc(t)}</div><div class="xcount ${n > 280 ? "over" : ""}">${tweets.length > 1 ? `${i + 1}/${tweets.length} · ` : ""}${n}/280</div></div>`; }).join("")}
-      ${p.poll ? `<div class="xpoll"><div class="small"><b>${esc(p.poll.question)}</b></div>${p.poll.options.map((o) => `<div class="xopt">${esc(o)}<span class="${o.length > 25 ? "over" : ""}">${o.length}/25</span></div>`).join("")}</div>` : ""}
-    </div>
-    ${p.graphic ? `<div class="xgraphic"><canvas data-graphic="${esc(p.id)}" width="1600" height="900"></canvas><div class="row-btns"><button class="btn ghost" data-dl="${esc(p.id)}">⬇ Download image</button><span class="small muted">Attach this to the ${p.format === "thread" ? "first post" : "post"}</span></div></div>` : ""}
-    <div class="xhook"><b>Why it works:</b> ${esc(p.hook || "")}</div>
-    ${p.sources?.length ? `<div class="xsrc">Based on: ${p.sources.map((s) => `<a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.source)} ↗</a>`).join(" · ")}</div>` : ""}
-    <div class="row-btns"><button class="btn" data-copypost="${esc(p.id)}">Copy ${p.format === "thread" ? "thread" : "text"}</button>
-      <a class="btn ghost" target="_blank" rel="noopener" href="https://x.com/intent/post?text=${encodeURIComponent(p.text)}">Open in X${p.format === "thread" ? " (first post)" : ""}</a>
-      <button class="btn ghost" data-usedpost="${esc(p.id)}">${used ? "Undo posted" : "Mark as posted"}</button></div>
-  </article>`;
-}
-function viewFormats(ed) {
-  const posts = ed?.xstudio?.posts || [];
-  const filt = viewFormats.filter || "all";
-  const tags = { use: "✓ Use as is", adapt: "⚠ Adapt (safer version)", avoid: "✗ Study only: post the honest version" };
-  const list = FORMATS.filter((f) => filt === "all" || f.use === filt);
-  return `<div class="grid g-2-1" style="align-items:end"><div><h2 class="section-title">Format library · 42 formats</h2><p class="section-sub">Post formats that repeatedly travel on X, adapted for a business, finance, VC and MBA account. Every daily draft in X Studio is tagged with the format it uses.</p></div>
-      <div style="text-align:right"><a class="more" href="#/x">← Back to today's drafts</a></div></div>
-    <div class="chips">${[["all", `All (${FORMATS.length})`], ["use", "✓ Use"], ["adapt", "⚠ Adapt"], ["avoid", "✗ Study only"]].map(([k, l]) => `<button class="chip ${filt === k ? "on" : ""}" data-fmtfilter="${k}">${l}</button>`).join("")}</div>
-    <div class="fmt-grid">${list.map((f) => {
-      const uses = posts.filter((p) => p.formatId === f.n);
-      return `<article class="fmt ${f.use}" id="fmt-${f.n}"><div class="fmt-h"><span class="fmt-n">#${f.n}</span><span class="fmt-tag ${f.use}">${tags[f.use].split(":")[0]}</span></div>
-        <h4>${esc(f.name)}</h4>
-        <p><b>Why it works:</b> ${esc(f.why)}</p>
-        <p><b>How to use it here:</b> ${esc(f.how)}</p>
-        <div class="fmt-ex">${esc(f.example)}</div>
-        <div class="fmt-f"><span class="small muted">${f.cats.map((c) => CATEGORY_INFO[c]?.short || c).join(" · ")}${f.graphic !== "none" ? " · graphic: " + f.graphic : ""}</span>${uses.length ? `<a class="more" href="#/x/${uses[0].category}">${uses.length} draft${uses.length > 1 ? "s" : ""} today →</a>` : ""}</div></article>`;
-    }).join("")}</div>`;
-}
-function viewX(ed, cat) {
-  if (cat === "formats") return viewFormats(ed);
-  if (!ed) return noEdition();
-  const posts = ed.xstudio?.posts || [];
-  const cats = Object.keys(CATEGORY_INFO);
-  const counts = Object.fromEntries(cats.map((c) => [c, posts.filter((p) => p.category === c).length]));
-  const active = cats.includes(cat) ? cat : "all";
-  const shown = active === "all" ? cats : [active];
-  const body = posts.length ? shown.filter((c) => counts[c]).map((c) => `<section class="xcat" id="cat-${c}"><div class="xcat-h"><h3>${esc(CATEGORY_INFO[c].label)}</h3><p>${esc(CATEGORY_INFO[c].tip)}</p></div><div class="xgrid">${posts.filter((p) => p.category === c).map((p) => postCard(p, ed)).join("")}</div></section>`).join("")
-    : ed.xstudio?.pending ? `<div class="empty"><b>Today's drafts are being written.</b><br>They're prepared in a separate step after the morning news and usually appear within a few minutes. If they don't, tap <b>Update now</b>.</div>`
-    : `<div class="empty"><b>No drafts yet today.</b><br>Drafts are written with the morning edition (around 6:30 am). If it's later than that, tap <b>Update now</b>.</div>`;
-  return `<div class="grid g-2-1" style="align-items:end"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Post drafts built from today's edition. Read them for the idea and the structure, then post in your own words. ${ed.xstudio?.generatedAt ? `Written ${fmtTime(ed.xstudio.generatedAt)}.` : ""}</p></div>
-      <div class="banner info small" style="margin:0"><b>Rule:</b> no investment advice, ever. Talk about businesses, deals and ideas, never about what to buy or sell. Check facts against the linked source before posting.</div></div>
-    <div class="chips"><a class="chip ${active === "all" ? "on" : ""}" href="#/x" style="text-decoration:none">All (${posts.length})</a>${cats.filter((c) => counts[c] || active === c).map((c) => `<a class="chip ${active === c ? "on" : ""}" href="#/x/${c}" style="text-decoration:none">${esc(CATEGORY_INFO[c].short)} (${counts[c]})</a>`).join("")}<a class="chip lib" href="#/x/formats" style="text-decoration:none">📚 Format library (42)</a></div>
-    ${body}
-    <section class="card"><details ${posts.length ? "" : "open"}><summary class="pb-sum">The creator playbook: how the best finance accounts write</summary>
-      <div class="pb-grid">${PLAYBOOK.map((c) => `<div class="pb"><h4>${esc(c.name)}</h4><div class="small muted">${esc(c.lane)}</div><ul>${c.moves.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><div class="small"><b>Borrow:</b> ${esc(c.borrow)}</div></div>`).join("")}</div>
-      <h4 style="margin:18px 0 8px">Hook library</h4><div class="hooks">${HOOKS.map((h) => `<div class="hook"><b>${esc(h.name)}</b><div class="small">${esc(h.how)}</div><div class="small muted">e.g. ${esc(h.example)}</div></div>`).join("")}</div>
-      <h4 style="margin:18px 0 8px">Before you post</h4><ul class="checklist">${CHECKLIST.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
-    </details></section>`;
-}
-async function paintGraphics() {
-  const ed = S.viewing || S.edition;
-  const canvases = [...document.querySelectorAll("canvas[data-graphic]")];
-  if (!canvases.length || !ed) return;
-  try { await document.fonts.ready; } catch {}
-  for (const c of canvases) {
-    const p = (ed.xstudio?.posts || []).find((x) => x.id === c.dataset.graphic);
-    if (p?.graphic) drawGraphic(c, p.graphic, { datasets: ed.xstudio.datasets || [], handle: S.prefs.handle, date: fmtDate(ed.generatedAt, { weekday: undefined }) });
-  }
-}
+document.addEventListener("input", (e) => { if (e.target.id === "dq") { DF.q = e.target.value; $("#dealRows").innerHTML = dealRows(); } });
+document.addEventListener("change", (e) => { if (e.target.id === "ddesk" || e.target.id === "dtype") { DF[e.target.id === "ddesk" ? "desk" : "type"] = e.target.value; $("#dealRows").innerHTML = dealRows(); } });
 
 // ───────────────────────── academy, skills, saved, archive, status ─────────────────────────
 function viewAcademy() {
@@ -581,7 +521,9 @@ async function viewStatus() {
         <div class="checkrow">${ok(st.keys.gemini || st.keys.claude || st.keys.openai)} AI key set (${["gemini", "claude", "openai"].filter((k) => st.keys[k]).join(", ") || "none"}) ${!st.keys.gemini ? `<div class="small muted">Add GEMINI_API_KEY in Vercel → Settings → Environment Variables, then redeploy.</div>` : ""}</div>
         <div class="checkrow">${ok(!!ed)} An edition has been built ${ed ? `<span class="small muted">(${fmtTime(ed.generatedAt)}, ${ago(ed.generatedAt)})</span>` : ""}</div>
         <div class="checkrow">${ok(ed && ed.day === editionDay() && ed.deepAt)} Today's morning edition done ${st.morningDue ? '<span class="small muted">(due: it will run on the next visit or the 6 am schedule)</span>' : ""}</div>
-        <div class="checkrow">${ok(ed?.xPosts > 0)} X Studio drafts today: <b>${ed?.xPosts || 0}</b></div>
+        <div class="checkrow">${ok(st.xstudio?.drafts > 0)} X Studio drafts today: <b>${st.xstudio?.drafts || 0}</b> ${st.xstudio?.lastRun ? `<div class="small muted">Last batch: ${st.xstudio.lastRun.kept} kept, ${st.xstudio.lastRun.rewritten} rewritten, ${st.xstudio.lastRun.dropped} thrown away · ${esc((st.xstudio.lastRun.models || []).join(", "))}</div>` : ""}${st.xstudio?.lock?.ok === false ? `<div class="small status-bad">${esc(st.xstudio.lock.error || "")}</div>` : ""}</div>
+        <div class="checkrow">${ok(!st.paidAI)} Only free AI is used ${st.paidAI ? `<div class="small muted">ALLOW_PAID_AI is on. Remove it in Vercel to go back to free only.</div>` : ""}</div>
+        <div class="checkrow">${st.keys.studioPin ? ok(true) : `<span class="muted">○</span>`} X Studio is ${st.keys.studioPin ? "private (PIN)" : `open to anyone with the link <div class="small muted">Optional: add STUDIO_PIN in Vercel → Settings → Environment Variables to make it private.</div>`}</div>
       </section>
       <section class="card"><div class="card-h"><h3>Last build</h3></div>
         ${ed ? `<div class="small">Mode: <b>${esc(ed.mode)}</b> · took ${ed.buildSeconds}s · models: <b>${esc((ed.models || []).join(", ") || "none")}</b></div>
@@ -602,15 +544,18 @@ async function viewStatus() {
 }
 function viewAbout() {
   return `<article class="card prose" style="max-width:none">${md(`### How The Daily Compounder works
-- **A full morning edition** is prepared every day around 6 am IST: about 50 news feeds are read, duplicates merged, the top stories' publisher synopses fetched, and an AI editor picks what matters and rewrites it in plain English with analysis, jargon explained, the VC and PE desks, and X Studio drafts.
+- **A full morning edition** is prepared every day around 6 am IST: about 50 news feeds are read, duplicates merged, the top stories' publisher synopses fetched, and an AI editor picks what matters and rewrites it in plain English with analysis, jargon explained, and the VC and PE desks. One story also becomes a short practice case.
+- **X Studio** is written right after, in a separate run. A planner gives every draft its own topic (some from the news, most not), an AI writes them, and a strict check throws out anything robotic, unsourced or close to investment advice. It remembers what you've posted.
+- **Consult Desk** cases, concepts and stories were written once and rotate daily, so they never depend on AI being available.
+- **Everything is free to run.** Paid AI models are switched off in the code.
 - **During the day** the site refreshes itself in the background whenever it's opened and the edition is over 90 minutes old. **Update now** forces a refresh (at most every 12 minutes). New stories are marked NEW.
-- **Your progress** (saved stories, read marks, lessons, Skill Lab steps, posted drafts, streak) is stored only in your browser.
+- **Your progress** (saved stories, read marks, lessons, Skill Lab steps, solved cases, saved drafts, streak) is stored only in your browser. Which drafts you've posted is kept with the site, so the next batch can avoid repeats.
 - **Summaries and drafts are AI-written** from headlines and short publisher synopses. Read the original before relying on details or posting.
 - **Double-click any word** (or select a phrase) for a definition. Dotted underlines mark explained jargon.
 - **Market data** is delayed and indicative. Nothing on this site is investment advice.`)}</article>`;
 }
 function noEdition() {
-  if (S.polling || S.meta?.refreshing) return `<div class="empty building"><span class="spin dark"></span><b>Preparing today's edition…</b><br>The first build reads about 50 sources and writes the analysis and X drafts. It takes 2–4 minutes; this page updates by itself.</div>`;
+  if (S.polling || S.meta?.refreshing) return `<div class="empty building"><span class="spin dark"></span><b>Preparing today's edition…</b><br>The first build reads about 50 sources and writes the analysis. It takes 2–4 minutes; this page updates by itself.</div>`;
   if (S.meta?.lastError) return `<div class="empty"><b>The edition couldn't be built.</b><br>${esc(S.meta.lastError)}<br><br><a class="btn" href="#/status">See what's wrong</a> &nbsp; <button class="btn ghost" id="btnRetry">Try again</button></div>`;
   return `<div class="empty"><b>No edition yet.</b><br>Tap <b>Update now</b> to build the first one, or check <a href="#/status">Sources & status</a>.</div>`;
 }
@@ -618,14 +563,16 @@ function noEdition() {
 // ───────────────────────── router ─────────────────────────
 async function route() {
   const [, r = "today", a] = (location.hash || "#/today").split("/");
-  document.querySelectorAll("#nav a").forEach((x) => x.classList.toggle("on", x.dataset.route === r));
+  document.querySelectorAll("#nav a").forEach((x) => { const on = x.dataset.route === r; x.classList.toggle("on", on); if (on) { const n = $("#nav"); n.scrollLeft = Math.max(0, x.offsetLeft - n.offsetLeft - n.clientWidth / 2 + x.offsetWidth / 2); } });
   if (r !== "archive") S.viewing = null;
   let html;
   switch (r) {
     case "vc": html = viewVC(S.edition); break;
     case "pe": html = viewPE(S.edition); break;
     case "news": html = viewNews(S.edition, a || "business"); break;
-    case "x": html = viewX(S.edition, a); break;
+    case "x": html = studio.view(a); break;
+    case "consult": html = consult.view(a, S.edition); break;
+    case "deals": html = await viewDeals(); break;
     case "academy": html = a ? viewLesson(a) : viewAcademy(); break;
     case "skills": html = viewSkills(a); break;
     case "saved": html = viewSaved(); break;
@@ -636,7 +583,7 @@ async function route() {
   }
   app.innerHTML = html;
   hidePop();
-  if (r === "x" || r === "archive") paintGraphics();
+  if (r === "x") studio.paint();
 }
 let lastHash = location.hash;
 window.addEventListener("hashchange", () => {
@@ -651,18 +598,12 @@ function findItem(key) {
   const pool = [...allItems(S.viewing || S.edition), ...Object.values(S.saved)];
   return pool.find((x) => itemKey(x) === key);
 }
-const findPost = (id) => ((S.viewing || S.edition)?.xstudio?.posts || []).find((p) => p.id === id);
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-save],[data-read],[data-open],[data-quiz],[data-copy],[data-copypost],[data-usedpost],[data-dl],[data-lessondone],[data-setlevel],[data-dealfilter],[data-fmtfilter],[data-fmt],[data-jump],#btnRetry,.term");
+  const t = e.target.closest("[data-save],[data-read],[data-open],[data-quiz],[data-copy],[data-xa],[data-xtype],[data-xgo],[data-cd],[data-dl],[data-lessondone],[data-setlevel],[data-dealfilter],[data-fmtfilter],[data-fmt],[data-jump],#btnRetry,.term");
   if (!t) { if (!e.target.closest("#pop")) hidePop(); return; }
   if (t.id === "btnRetry") { updateNow(); return; }
-  if (t.dataset.fmtfilter) { viewFormats.filter = t.dataset.fmtfilter; route(); return; }
-  if (t.dataset.fmt) {
-    e.preventDefault(); viewFormats.filter = "all";
-    const go = () => { const el = document.getElementById("fmt-" + t.dataset.fmt); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); } };
-    if (location.hash === "#/x/formats") go(); else { location.hash = "#/x/formats"; setTimeout(go, 250); }
-    return;
-  }
+  if ((t.dataset.xa || t.dataset.xtype !== undefined || t.dataset.xgo || t.dataset.fmtfilter || t.dataset.fmt) && studio.onClick(t)) { e.preventDefault(); return; }
+  if (t.dataset.cd && consult.onClick(t)) return;
   if (t.dataset.jump) { e.preventDefault(); document.getElementById(t.dataset.jump)?.scrollIntoView({ behavior: "smooth" }); return; }
   if (t.matches(".term")) { e.preventDefault(); showPop(t.dataset.term, t.dataset.def, t.getBoundingClientRect()); return; }
   if (t.dataset.open) { S.read.add(t.dataset.open); persist(); setTimeout(() => t.closest(".story")?.classList.add("read"), 300); return; }
@@ -682,12 +623,6 @@ document.addEventListener("click", (e) => {
     const l = LESSONS.find((x) => x.id === id); const box = t.closest(".card"); if (box) box.innerHTML = quizHTML(l, t.dataset.ctx); return;
   }
   if (t.dataset.copy) { navigator.clipboard?.writeText(t.dataset.copy).then(() => toast("Copied", 1500)); return; }
-  if (t.dataset.copypost) { const p = findPost(t.dataset.copypost); if (p) navigator.clipboard?.writeText(postText(p)).then(() => toast(p.format === "thread" ? "Thread copied (posts separated by blank lines)" : "Copied", 2200)); return; }
-  if (t.dataset.usedpost) {
-    const k = `${edDay(S.viewing || S.edition)}:${t.dataset.usedpost}`;
-    if (S.used[k]) delete S.used[k]; else S.used[k] = Date.now();
-    persist(); route(); return;
-  }
   if (t.dataset.dl) {
     const c = document.querySelector(`canvas[data-graphic="${CSS.escape(t.dataset.dl)}"]`);
     if (c) c.toBlob((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `compounder-${t.dataset.dl}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, "image/png");
@@ -757,7 +692,7 @@ $("#settings").addEventListener("close", () => {
   S.prefs.level = Number($("#setLevel").value);
   persist(); renderHeader(); route();
 });
-$("#btnReset").onclick = () => { if (confirm("Reset your saved stories, read marks, lesson, Skill Lab and X Studio progress in this browser?")) { ["read", "saved", "lessons", "steps", "quiz", "streak", "seen", "xused"].forEach((k) => localStorage.removeItem("dc:" + k)); location.reload(); } };
+$("#btnReset").onclick = () => { if (confirm("Reset your saved stories, read marks, lesson, Skill Lab, Consult Desk and saved X drafts in this browser?")) { ["read", "saved", "lessons", "steps", "quiz", "streak", "seen", "xused", "xedits", "xshelf", "cases", "concepts", "casebook", "casenotes"].forEach((k) => localStorage.removeItem("dc:" + k)); location.reload(); } };
 $("#btnUpdate").onclick = () => updateNow();
 
 // ───────────────────────── boot ─────────────────────────
@@ -765,12 +700,14 @@ $("#btnUpdate").onclick = () => updateNow();
   bumpStreak();
   app.innerHTML = `<div class="loading">Loading today's edition…</div>`;
   const slow = setTimeout(() => { if (!S.edition) app.innerHTML = `<div class="empty building"><span class="spin dark"></span><b>Preparing today's edition…</b><br>This can take a couple of minutes the first time.</div>`; }, 6000);
+  const xReady = studio.load();
   try { await loadEdition(); }
   catch (e) { S.meta = { ...(S.meta || {}), lastError: S.meta?.lastError || "Couldn't load the edition (" + e.message + ")." }; }
   clearTimeout(slow);
   renderHeader();
   await route();
   loadMarkets();
+  xReady.then(() => { const el = $("#xTeaser"); if (el) el.innerHTML = studio.teaser(); else if (currentRoute() === "x") route(); });
   if (S.meta?.refreshing) startPolling();
   else if (!S.edition && S.meta?.storage === "blob" && !S.meta?.lastError) updateNow();
   setInterval(loadMarkets, 5 * 60000);

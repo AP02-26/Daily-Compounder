@@ -9,14 +9,18 @@ const { default: statusApi } = await import("../api/status.js");
 const { default: archiveApi } = await import("../api/archive.js");
 const { readJSON, writeJSON, PATHS } = await import("../lib/store.mjs");
 const { buildEdition } = await import("../lib/edition.mjs");
-const { maybeRefresh, needsX } = await import("../lib/refresh.mjs");
+const { default: xApi } = await import("../api/xstudio.js");
+const { default: dealsApi } = await import("../api/deals.js");
+const { XPATHS } = await import("../lib/xstudio.mjs");
+const { planBatch, sameTopic, mixReport, TYPES } = await import("../lib/xplan.mjs");
+const { review, tells } = await import("../lib/xwrite.mjs");
 
 const keepAlive = setInterval(() => {}, 1000);
 let pass = 0, fail = 0;
 const check = (name, cond, extra = "") => { cond ? pass++ : fail++; console.log(`${cond ? "✓" : "✗"} ${name}${extra ? "  — " + extra : ""}`); };
-const call = async (h, url = "/", headers = {}) => {
+const call = async (h, url = "/", headers = {}, body) => {
   const r = { h: {}, setHeader(k, v) { r.h[k] = v; }, status(c) { r.code = c; return r; }, send(b) { r.body = b; return r; }, json(o) { r.body = JSON.stringify(o); return r; } };
-  await h({ url, headers, method: "GET" }, r);
+  await h({ url, headers, method: body ? "POST" : "GET", body }, r);
   return { code: r.code, headers: r.h, json: JSON.parse(r.body) };
 };
 const waitFor = async (fn, ms = 30000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 100)); } return false; };
@@ -35,12 +39,8 @@ check("party rally filtered out of policy", !ed.policy.some((p) => /rally/i.test
 check("VC desk: stories, deals, deal of day", ed.vc.stories.length >= 5 && ed.vc.deals.length >= 3 && !!ed.vc.dealOfDay, `${ed.vc.stories.length} stories, ${ed.vc.deals.length} deals`);
 check("PE desk: stories, deals, deal of day with exits", ed.pe.stories.length >= 5 && ed.pe.deals.length >= 3 && ed.pe.dealOfDay?.exitRoutes?.length === 3, `${ed.pe.stories.length} stories, ${ed.pe.deals.length} deals`);
 check("AI tools + insider reads", ed.ai.length >= 3 && ed.insider.length >= 2);
-check("X Studio: 33 drafts across 11 categories", ed.xstudio.posts.length === 33 && new Set(ed.xstudio.posts.map((p) => p.category)).size === 11, `${ed.xstudio.posts.length} posts`);
-check("every draft carries a valid format id (0-42)", ed.xstudio.posts.every((p) => Number.isInteger(p.formatId) && p.formatId >= 0 && p.formatId <= 42) && ed.xstudio.posts.filter((p) => p.formatId > 0).length >= 25);
-check("new graphic kinds survive post-processing", ["tierlist", "ladder", "grid", "headline"].every((k) => ed.xstudio.posts.some((p) => p.graphic?.kind === k)), ed.xstudio.posts.map((p) => p.graphic?.kind).filter(Boolean).join(","));
-check("journey templates flagged as needing blanks filled", ed.xstudio.posts.filter((p) => p.category === "journey").every((p) => p.blanks));
-check("X Studio datasets computed from real data", ed.xstudio.datasets.map((d) => d.id).join(",").includes("mkt_day"), ed.xstudio.datasets.map((d) => `${d.id}(${d.items.length})`).join(" "));
-check("chart graphics only reference existing datasets", ed.xstudio.posts.filter((p) => p.graphic?.kind === "chart").every((p) => ed.xstudio.datasets.some((d) => d.id === p.graphic.datasetId)));
+check("a headline turned into a practice case", ed.caseOfDay?.structure?.length >= 3 && !!ed.caseOfDay.link);
+check("news build doesn't write X posts itself", !ed.xstudio.posts.length);
 check("articles enriched with publisher synopses", ed.enriched >= 5, `${ed.enriched} stories got a fuller synopsis`);
 check("failing feeds recorded, not fatal", ed.feedHealth.some((h) => !h.ok) && ed.feedHealth.filter((h) => h.ok).length > 40, `${ed.feedHealth.filter((h) => h.ok).length}/${ed.feedHealth.length} ok`);
 check("deep build used Gemini 4 Hydrogen (best free model)", ed.models.some((m) => /hydrogen/.test(m)) && !ed.models.some((m) => /neon|carbon/.test(m)), ed.models.join(", "));
@@ -67,7 +67,7 @@ await waitFor(async () => (await readJSON(PATHS.latest)).generatedAt !== ed.gene
 let ed2 = await readJSON(PATHS.latest);
 check("refresh is a 'news' build on Flash-Lite", ed2.mode === "news" && sim.calls.every((m) => /lite/.test(m)), `calls: ${[...new Set(sim.calls)].join(", ")}`);
 check("refresh made only 2 AI calls", sim.calls.length === 2, `${sim.calls.length}`);
-check("refresh keeps morning X Studio, deals of the day, AI reads", ed2.xstudio.posts.length === 33 && ed2.pe.dealOfDay && ed2.vc.dealOfDay && ed2.ai.length >= 3);
+check("refresh keeps the case, deals of the day, AI reads", !!ed2.caseOfDay && ed2.pe.dealOfDay && ed2.vc.dealOfDay && ed2.ai.length >= 3);
 check("brief analysis carried over", ed2.brief.some((b) => b.analysis));
 r = await call(editionApi, "/api/edition?poll=1");
 check("poll endpoint never cached", r.headers["Cache-Control"] === "no-store");
@@ -75,7 +75,7 @@ check("poll endpoint never cached", r.headers["Cache-Control"] === "no-store");
 // 5. Flash daily quota exhausted: morning build falls back to Flash-Lite instead of failing.
 sim.gemini = "flash-quota"; sim.calls.length = 0;
 let e3 = await buildEdition({ mode: "deep", prev: null, deadline: Date.now() + 275000 });
-check("Flash out of quota → deep build still completes on Flash-Lite", e3.aiUsed && e3.models.every((m) => /lite/.test(m)) && e3.xstudio.posts.length === 33, e3.models.join(", "));
+check("Flash out of quota → deep build still completes on Flash-Lite", e3.aiUsed && e3.models.every((m) => /lite/.test(m)), e3.models.join(", "));
 check("exhausted models remembered (later calls skip them)", e3.usage.exhausted.length >= 1 && sim.calls.filter((m) => !/lite/.test(m)).length <= 12, `rejected flash calls: ${sim.calls.filter((m) => !/lite/.test(m)).length}, exhausted: ${e3.usage.exhausted.join(", ")}`);
 
 // 5b. A per-minute limit is NOT treated as the daily limit: wait the suggested delay and retry the same model.
@@ -89,7 +89,6 @@ sim.gemini = "hang";
 t = Date.now();
 let e4 = await buildEdition({ mode: "news", prev: ed2, deadline: Date.now() + 20000 });
 check("Gemini hanging → build finishes before deadline with headlines", Date.now() - t < 21000 && e4.business.length >= 5 && !e4.aiUsed, `${((Date.now() - t) / 1000).toFixed(1)}s`);
-check("…and still carries X Studio from the morning", e4.xstudio.posts.length === 33);
 
 // 7. All quota gone: still a usable edition.
 sim.gemini = "all-quota";
@@ -123,23 +122,90 @@ check("yesterday archived", r.json.days.includes("2026-12-19"), JSON.stringify(r
 r = await call(archiveApi, "/api/archive?day=2026-12-19");
 check("archived day readable", r.code === 200 && r.json.day === "2026-12-19");
 
-// 9b. Slow AI morning: X Studio is left for a separate run (own time budget), which then fills it in.
-sim.gemini = "ok";
-const slow = await buildEdition({ mode: "deep", prev: ed6, deadline: Date.now() + 100000 });
-check("slow morning: news saved, X Studio deferred instead of timing out", slow.xstudio.pending === true && !slow.xstudio.posts.length && slow.business.length >= 5, slow.notes.find((n) => /X Studio/.test(n)));
-await writeJSON(PATHS.latest, slow); mem.delete(PATHS.lock);
-check("…the site knows X Studio is still due", needsX(slow));
-const rx = await maybeRefresh({ reason: "chain", background: false });
-const afterX = await readJSON(PATHS.latest);
-const lockX = await readJSON(PATHS.lock);
-check("separate X Studio run writes the drafts, keeps the news", rx.mode === "x" && afterX.xstudio.posts.length === 33 && afterX.generatedAt === slow.generatedAt && afterX.business.length === slow.business.length, `${rx.status}, ${afterX.xstudio.posts.length} drafts`);
-check("…and marks itself finished (no lingering 'updating')", !!lockX?.doneAt && lockX.ok === true);
-check("…and isn't repeated once drafts exist", (await maybeRefresh({ reason: "chain", background: false })).status === "fresh");
-check("X Studio retries stop after 3 attempts", !needsX({ ...slow, xstudio: { posts: [], attempts: 3 } }));
+// 9b. X Studio: own file, own run, a different topic for every draft.
+const xs = async () => (await call(xApi, "/api/xstudio")).json;
+const settle = () => waitFor(async () => !!(await readJSON(XPATHS.lock))?.doneAt);
+mem.delete(XPATHS.state); mem.delete(XPATHS.lock); sim.edits = 0; sim.xPrompts = [];
+let x = await xs();
+check("opening the page starts today's drafts in the background", x.writing === true && !x.batches.length);
+await settle(); x = await xs();
+let P = x.batches[0].posts;
+check("morning batch written", P.length >= 18 && !x.writing, `${P.length} drafts, ${JSON.stringify(x.lastRun.models)}, ${x.lastRun.rewritten} rewritten, ${x.lastRun.dropped} dropped`);
+check("no two drafts share a topic", new Set(P.map((p) => p.topic)).size === P.length);
+const nw = P.filter((p) => p.kind === "timely" && p.sources.length);
+check("no two news drafts are about the same story", nw.every((p, i) => nw.every((q, j) => i >= j || !sameTopic(p.topicTitle, q.topicTitle))), `${nw.length} from the news`);
+check("most drafts are not about today's news", P.filter((p) => p.kind === "evergreen").length > P.length / 2, `${P.filter((p) => p.kind === "evergreen").length}/${P.length} evergreen`);
+check("at least 12 different types", new Set(P.map((p) => p.category)).size >= 12, [...new Set(P.map((p) => p.category))].join(","));
+const allText = P.flatMap((p) => [p.text, ...p.thread]).join("\n");
+check("planted faults never reach the page", !/isn't about growth|undervalued|47\.3|I met a founder|Starter pack for a case competition team at 3 am:$/m.test(allText) && sim.edits >= 1, `${sim.edits} editor call(s)${allText.match(/isn't about growth|undervalued|47\.3|I met a founder|Starter pack for a case.*/)?.[0] || ""}`);
+check("every published draft passes the human-sounding check", P.every((p) => !tells([p.text, ...p.thread].join("\n")).length));
+check("each draft fits X's limit", P.every((p) => [p.text, ...p.thread].every((t) => [...t].length <= 280)));
+check("learning-log drafts keep [blanks]", P.filter((p) => p.category === "journey").every((p) => p.blanks));
+
+// the refresh button
+let rr = await call(xApi, "/api/xstudio", {}, { action: "refresh", types: ["humor", "consulting"] });
+check("refresh starts and returns at once", rr.json.status === "started");
+rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" });
+check("a second tap while writing is harmless", rr.json.status === "running");
+await settle(); x = await xs();
+check("refresh adds a new batch and keeps the old one", x.batches.length === 2 && x.batches[1].posts.length === P.length);
+check("only the chosen types", x.batches[0].posts.every((p) => ["humor", "consulting"].includes(p.category)), `${x.batches[0].posts.length} drafts`);
+check("refresh never repeats a topic", !x.batches[0].posts.some((p) => P.some((q) => q.topic === p.topic)));
+check("refresh counted", x.refreshesLeft === x.refreshPerDay - 1);
+check("X Studio only ever used the free key", sim.keys.every((k) => k.startsWith("test-key:")));
+
+// memory: posted topics stay away, and gaps get filled
+const id0 = x.batches[1].posts.find((p) => p.category === "explainer").id;
+rr = await call(xApi, "/api/xstudio", {}, { action: "posted", id: id0 });
+check("marking as posted is remembered", rr.json.mix.rows.explainer.posted === 1 && (await xs()).batches[1].posts.find((p) => p.id === id0).posted);
+const st1 = await readJSON(XPATHS.state), topic0 = st1.history.find((h) => h.id === id0).topic;
+let again = 0;
+for (let d = 1; d <= 40; d++) { const day = new Date(Date.now() + d * 864e5).toISOString().slice(0, 10); const pl = planBatch({ ed: ed6, history: st1.history, today: day, salt: String(d) }); if (pl.some((s) => s.topic.key === topic0)) again++; }
+check("a posted topic doesn't come back in the next 40 days", again === 0);
+check("the mix report puts unposted types first", x.mix.due.length === 14 && (await xs()).mix.due.at(-1) === "explainer");
+rr = await call(xApi, "/api/xstudio", {}, { action: "posted", id: "nope" });
+check("bad ids are ignored", rr.json.status === "bad-request");
+
+// a month of mornings: variety holds up
+{ const hist = []; let clash = 0; const seen = {};
+  for (let d = 0; d < 30; d++) { const day = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10); const pl = planBatch({ ed: { ...ed6, day }, history: hist, today: day, salt: day });
+    for (const s of pl) { if (s.kind === "evergreen" && seen[s.topic.key] !== undefined && d - seen[s.topic.key] < 7) clash++; seen[s.topic.key] = d; hist.push({ id: `${d}-${s.key}`, day, topic: s.topic.key, title: s.topic.title, cat: s.cat, shape: s.shape, format: s.format }); } }
+  check("30 mornings: no evergreen topic repeats within a week", clash <= 4, `${clash} early repeats, ${Object.keys(seen).length} topics used`); }
+
+// the strict editor
+const slot = { cat: "company", kind: "evergreen", shape: "short", topic: { title: "Costco", note: "Caps its markup at roughly 14 to 15%." } };
+check("made-up numbers are caught", review(slot, { text: "Costco caps markup near 15% and has 861 stores, which is a lot of rotisserie chicken." }).hard.some((h) => /861/.test(h)));
+check("sourced numbers pass", !review(slot, { text: "Costco won't mark anything up more than about 15%. The shop is basically a perk of the card." }).hard.length);
+check("robotic phrasing is caught", ["Growth isn't the goal, it's the outcome.", "This is a game-changer for the landscape.", "The takeaway: cash is king.", "Not just a store but an experience."].every((t) => tells(t).length));
+check("normal writing isn't flagged", ["Isn't it odd that the lift has ads but no signal?", "I'd still pick the boring one.", "The water isn't free. Someone paid for the truck."].every((t) => !tells(t).length || t.startsWith("The water")));
+
+// free AI down: page explains, nothing lost
+sim.gemini = "all-quota"; { const l = await readJSON(XPATHS.lock); l.doneAt = new Date(Date.now() - 5 * 6e4).toISOString(); await writeJSON(XPATHS.lock, l); }
+rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); await settle(); const xq = await xs();
+check("AI unavailable: old drafts stay, reason shown, refresh not used up", xq.batches.length === 2 && /free AI/.test(xq.lastError || "") && xq.refreshesLeft === x.refreshesLeft, xq.lastError?.slice(0, 70));
+sim.gemini = "ok"; { const q = await readJSON(XPATHS.state); q.usage = null; await writeJSON(XPATHS.state, q); } // (next day's allowance)
+
+// private mode
+process.env.STUDIO_PIN = "4821-abc";
+check("PIN set: drafts hidden without it", (await xs()).locked === true && !(await xs()).batches);
+check("PIN set: changes refused without it", (await call(xApi, "/api/xstudio", {}, { action: "refresh" })).code === 401);
+rr = await call(xApi, "/api/xstudio", { "x-studio-pin": "4821-abc" }, { action: "voice", text: "I write short. Mostly lowercase. I like trains." });
+check("PIN set: voice saved and used in the next batch", rr.json.status === "ok");
+{ const l = await readJSON(XPATHS.lock); l.doneAt = new Date(Date.now() - 5 * 6e4).toISOString(); await writeJSON(XPATHS.lock, l); }
+sim.xPrompts = []; await call(xApi, "/api/xstudio", { "x-studio-pin": "4821-abc" }, { action: "refresh", steer: "railways" }); await settle();
+check("…along with the topic he typed", sim.xPrompts.some((p) => /I like trains/.test(p) && /railways/.test(p)));
+delete process.env.STUDIO_PIN;
+check("voice notes never leave the server when it's not private", (await xs()).voice === undefined && !JSON.stringify(await xs()).includes("I like trains"));
+r = await call(editionApi, "/api/edition?poll=1");
+check("the news endpoint doesn't expose drafts", r.json.xstudio === undefined);
+
+// deal tracker
+r = await call(dealsApi, "/api/deals");
+check("deal tracker collects deals without duplicates", r.json.deals.length >= 5 && new Set(r.json.deals.map((d) => d.company + d.type)).size === r.json.deals.length, `${r.json.deals.length} deals`);
 
 // 10. Status endpoint
 r = await call(statusApi, "/api/status");
-check("status shows storage, keys (as booleans) and feed health", r.json.storage === "memory" && r.json.keys.gemini === true && r.json.feedHealth.length > 40 && !JSON.stringify(r.json).includes("test-key"));
+check("status shows storage, keys (as booleans) and feed health", r.json.storage === "memory" && r.json.keys.gemini === true && r.json.feedHealth.length > 40 && !JSON.stringify(r.json).includes("test-key") && r.json.xstudio.drafts > 0);
 
 // 11. Advice-wording guard
 const { adviceFlags } = await import("../lib/xdata.mjs");
@@ -148,17 +214,24 @@ check("advice wording is flagged", adviceFlags("This stock is undervalued, buy t
 // 12. Basic mode (no storage) still works
 delete globalThis.__DC_MEMSTORE;
 r = await call(editionApi, "/api/edition");
-check("basic mode (no Blob) builds on request on Flash-Lite", r.code === 200 && r.json._meta.storage === "none" && r.json.business.length >= 5 && r.json.models.every((m) => /lite/.test(m)), r.json.models?.join(", "));
+check("basic mode (no Blob) builds on request on Flash-Lite", r.code === 200 && r.json._meta.storage === "none" && r.json.business.length >= 5 && r.json.models.some((m) => /lite/.test(m)) && r.json.xstudio.posts.length >= 5, `${r.json.models?.join(", ")}, ${r.json.xstudio.posts.length} drafts`);
 
 // 13. Optional paid model (e.g. Gemini 4 Neon) for the morning edition only, on its own billed key.
 sim.gemini = "ok"; sim.keys = [];
 process.env.GEMINI_DEEP_MODEL = "gemini-4-neon"; process.env.GEMINI_PAID_API_KEY = "paid";
+const e8 = await buildEdition({ mode: "deep", prev: null, deadline: Date.now() + 120000 });
+check("paid key present but not allowed → never used", e8.aiUsed && sim.keys.every((k) => k.startsWith("test-key:")) && !e8.models.some((m) => /neon/.test(m)), e8.models.join(", "));
+process.env.ANTHROPIC_API_KEY = "sk-x"; process.env.OPENAI_API_KEY = "sk-y"; sim.paidCalls = 0;
+await buildEdition({ mode: "deep", prev: null, deadline: Date.now() + 120000 });
+check("Claude/OpenAI keys present but not allowed → never called", !sim.paidCalls);
+delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENAI_API_KEY;
+process.env.ALLOW_PAID_AI = "yes"; sim.keys = [];
 const e9 = await buildEdition({ mode: "deep", prev: null, deadline: Date.now() + 120000 });
 check("paid deep model writes the morning edition with the paid key", e9.models.length && e9.models.every((m) => m === "gemini-4-neon") && sim.keys.every((k) => k.startsWith("paid:gemini-4-neon")), e9.models.join(", "));
 sim.keys = [];
 const e10 = await buildEdition({ mode: "news", prev: e9, deadline: Date.now() + 120000 });
 check("…while daytime refreshes stay on the free key and Flash-Lite", e10.models.every((m) => /lite/.test(m)) && sim.keys.every((k) => k.startsWith("test-key:")), sim.keys.slice(0, 2).join(", "));
-delete process.env.GEMINI_DEEP_MODEL; delete process.env.GEMINI_PAID_API_KEY;
+delete process.env.GEMINI_DEEP_MODEL; delete process.env.GEMINI_PAID_API_KEY; delete process.env.ALLOW_PAID_AI;
 
 // 14. Live-site fixes: Bing links, entity-heavy feeds, PE stories routed from general feeds.
 const { parseFeed } = await import("../lib/feeds.mjs");

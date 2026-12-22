@@ -96,70 +96,26 @@ function titleFor(p, id) { const m = p.match(new RegExp(`^\\[${id}\\] \\([^)]*\\
 function snipFor(p, id) { const m = p.match(new RegExp(`^\\[${id}\\] [^\\n]* :: ([^\\n]*)$`, "m")); return m ? m[1].trim() : ""; }
 const item = (p, id, extra = {}) => ({ id, headline: titleFor(p, id).replace(/ Mn\b/, " million").slice(0, 90), summary: snipFor(p, id) || "Plain-English summary of the story.", why: "Shows where capital and policy are moving, and who gains or loses from it.", watch: "Next quarter's numbers and any follow-on announcements.", jargon: /repo/i.test(titleFor(p, id)) ? [{ term: "repo rate", meaning: "The rate at which the RBI lends short-term money to banks." }] : /DRHP/.test(titleFor(p, id)) ? [{ term: "DRHP", meaning: "Draft Red Herring Prospectus: the first IPO filing with SEBI." }] : [], importance: 4, ...extra });
 
+// Simulated writer. First pass plants the faults a real model makes; the editor pass returns clean text.
+const CLEAN = [
+  "Somebody at a packaging company is having a very good week and nobody will write about it.", "If your bill can be paid in 90 days, congratulations, you're also a lender.", "No idea how the parking guy knows exactly which car is about to leave. Best demand forecasting in the city.",
+  "Half of running a hostel mess is knowing that attendance drops on paneer day two.", "I'd ask the warehouse supervisor before I'd ask the dashboard.", "Honestly the plan was fine. It was the eleven other plans that killed it.", "Price went up, pack got smaller, and we all just looked at the wrapper and moved on.",
+  "My guess is the small transporters feel this before the big ones do. They've got no cushion.", "Still not sure why this works, but shops that give you a basket sell more than shops that don't.", "The spreadsheet was right. We'd asked it the wrong thing.",
+];
+export const FAULTS = { P1: "The deal isn't about growth, it's about survival — and here's why that matters for the landscape.", P2: "This stock is undervalued, buy the dip before everyone else does.", P3: "Margins fell by 47.3% last quarter at 219 of the stores we looked at.", P4: "Last week I met a founder in Bengaluru who told me the real secret.", P5: "Starter pack for a case competition team at 3 am:" };
 function fakeX(p) {
-  const cats = [...p.matchAll(/^- (\w+) \(/gm)].map((m) => m[1]);
-  const id = (pref) => (ids(p).find((x) => x.startsWith(pref)) || "b0");
-  const T = {
-    news: [
-      { format: "thread", text: "A small-merchant lender just raised $25M. Sounds routine. It isn't: it's a bet that kirana stores can be underwritten from their order data.", thread: ["What happened: Acme Credit raised a $25M Series B led by Growth Fund. It lends working capital to small merchants.", "Why it matters: banks struggle to assess tiny shops. Lenders that see daily orders can price risk better.", "The question to watch: do defaults stay low as it expands to new cities? That decides whether this scales."], hook: "Curiosity gap: 'routine' news reframed as a bigger bet", style: "Finshots", src: [id("v")] },
-      { format: "single", text: "The RBI held the repo rate today. For your EMI, nothing changes yet. For banks, the bigger signal is the tone: room to cut if inflation stays low.", hook: "Answers 'what does this mean for me' in the first line", style: "Finshots", src: [id("p")] },
-      { format: "single", graphic: { kind: "headline", label: "Update", title: "Steel prices rise for a third straight month", subtitle: "Confirmed: monthly price data. Not yet known: impact on car prices." }, text: "Steel prices are up for a third straight month. Good news for steel mills' margins. Less good for carmakers and builders who buy the steel.", hook: "Winners and losers framing in two short sentences", style: "Original", src: [id("b")] },
-    ],
-    opinion: [
-      { format: "single", text: "Unpopular view: the best Indian fintech moat isn't technology. It's distribution through people shop owners already trust. Software is copyable; trust takes years.", hook: "Contrarian opener, then one clear reason", style: "Original", src: [id("v")] },
-      { format: "thread", text: "Everyone talks about startup valuations. I think the more important number in today's deals is something else: how many rounds were insiders following on.", thread: ["When existing investors lead again, it's usually conviction, or a lack of outside interest. The press release won't tell you which.", "The tell is the price. Flat or lower price with insiders = bridge. Higher price with a new lead = real demand.", "Counter-point: insider rounds are faster and cheaper to close. Not every one is a red flag."], hook: "Shifts attention to an overlooked metric", style: "Aswath Damodaran", src: [id("v")] },
-      { format: "single", text: "Private credit is quietly becoming the most important source of growth capital for Indian mid-sized companies. Not glamorous. Very consequential.", hook: "Short, declarative claim that invites replies", style: "Original", src: [id("e")] },
-    ],
-    explainer: [
-      { format: "thread", text: "A PE fund buying a hospital chain will say it 'paid 12x EBITDA'. Here's what that means, in 4 posts.", thread: ["EBITDA is roughly operating cash profit before interest, tax and depreciation.", "12x means the fund valued the whole business at 12 times that profit. Say EBITDA is ₹500 crore: EV ≈ ₹6,000 crore (illustrative).", "Why hospitals get high multiples: steady demand, pricing power, long runway to add beds."], hook: "Takes a jargon phrase from today's news and decodes it", style: "Tavaga", src: [id("e")], graphic: { kind: "explainer", title: "What '12x EBITDA' means", subtitle: "How PE funds price a whole business", points: ["EBITDA ≈ operating cash profit", "Multiple × EBITDA = enterprise value", "Steady, growing cash flows earn higher multiples", "Equity value = EV minus net debt"], example: "EBITDA ₹500 cr × 12 = ₹6,000 cr EV (illustrative)" } },
-      { format: "thread", text: "What is a DRHP and why does every IPO story mention it? A 3-post explainer.", thread: ["DRHP = Draft Red Herring Prospectus. It's the first document a company files with SEBI before an IPO.", "It shows the business, risks, financials, who owns what and why they're raising money."], hook: "Question hook on a term people see but rarely understand", style: "Finshots", src: [id("v")], graphic: { kind: "explainer", title: "The DRHP, decoded", subtitle: "The first step to an Indian IPO", points: ["Filed with SEBI before an IPO", "Explains the business and its risks", "Shows who owns what, and at what cost", "Lists fresh issue vs offer for sale"], example: "Fresh issue: money to company. OFS: money to sellers." } },
-      { format: "single", text: "Repo rate in one line: the rate at which the RBI lends to banks. When it falls, loans usually get cheaper a few months later.", hook: "One-line definition plus the 'so what'", style: "Tavaga", src: [id("p")], graphic: { kind: "ladder", label: "Skill tree", title: "The VC analyst skill tree", points: ["Read deal news daily", "Build market maps", "Understand unit economics", "Write investment memos", "Develop judgement"] } },
-    ],
-    company: [
-      { format: "thread", text: "Why would a listed FMCG giant buy a small D2C snack brand? Three reasons, none of them about this year's revenue.", thread: ["1. Speed: building a new brand online takes years; buying one takes months.", "2. Learning: D2C brands know digital marketing and fast product launches.", "3. Distribution: plug the brand into thousands of stores overnight. The question is whether the founders stay."], hook: "Question + 'none of them are obvious' curiosity", style: "Sahil Bloom", src: [id("v")] },
-      { format: "single", text: "A $1.2B deal for an IT services firm tells you clients are still paying for cloud migration even as AI budgets grow. Worth watching what share is AI work.", hook: "Connects one deal to a bigger industry shift", style: "Original", src: [id("b")] },
-      { format: "single", text: "Steelmakers have pricing power for now because of a safeguard duty. The business question: what happens to margins when the duty is reviewed?", hook: "Frames a policy-dependent advantage", style: "Aswath Damodaran", src: [id("b")] },
-    ],
-    casestudy: [
-      { format: "thread", text: "In 2026 a founding family sold control of the hospital chain it built. The story of why families sell is one every PE student should know.", thread: ["Most Indian PE deals are minority stakes. Families rarely give up control.", "So when they do, it's usually one of three things: succession, capital needs too big to fund, or a price too good to refuse.", "For the PE buyer, control means it can professionalise management and plan the exit.", "Lesson: in India, the seller's 'why now' is often more important than the multiple."], hook: "Story-led hook with a promised lesson", style: "Sahil Bloom", src: [id("e")] },
-      { format: "thread", text: "An agritech startup shut down this week after failing to raise. The lesson isn't 'agritech is hard'. It's about runway.", thread: ["Fundraising takes 6 months. If you start with 6 months of cash, you're already late.", "The best founders raise when they don't need to."], hook: "Rejects the obvious lesson to promise a better one", style: "Sahil Bloom", src: [id("v")] },
-      { format: "single", text: "A seed fund just closed ₹400 crore mostly from family offices. Ten years ago that money would have come from abroad. That shift is the story.", hook: "Then vs now contrast", style: "Original", src: [id("v")] },
-    ],
-    ai: [
-      { format: "single", text: "Browser AI that can work across tabs changes one finance task overnight: comparing five companies' websites into a table. What took an hour now takes minutes.", hook: "Concrete task, concrete time saved", style: "Original", src: [id("a")] },
-      { format: "thread", text: "This week I built my first Claude Skill: [what it does]. Three things I learned:", thread: ["1. The description line matters most. It decides when the AI uses the skill. [your example]", "2. One worked example beats ten instructions.", "3. It saved me [time] on [task]."], hook: "Learning-in-public template; fill the [brackets] honestly", style: "Original", src: [id("a")] },
-      { format: "single", text: "Tip: before asking AI to analyse a company, paste its annual report and ask 'what are the 5 numbers an investor would check first, and where are they?'", hook: "Actionable tip people can try immediately", style: "Tavaga", src: [] },
-    ],
-    data: [
-      { format: "single", text: "Today's market in one chart: Indian indices up modestly, India VIX down sharply, gold lower. A calm day for equities.", hook: "Numbers-first summary with a chart", style: "Kobeissi Letter", src: [], graphic: { kind: "chart", datasetId: "mkt_day", title: "How markets moved today" } },
-      { format: "single", text: "Today's Indian deal flow by type: funding rounds still dominate, but PE and exits are a bigger share than usual.", hook: "Leads with a count and a twist", style: "Kobeissi Letter", src: [], graphic: { kind: "tierlist", title: "Startup business models by speed to profit", subtitle: "Illustrative, by a stated rule", tiers: [{ label: "S", items: ["B2B SaaS", "Lending (good data)"] }, { label: "A", items: ["D2C with repeat buyers"] }, { label: "B", items: ["Quick commerce", "Edtech"] }, { label: "C", items: ["Social apps"] }] } },
-      { format: "single", text: "The biggest disclosed deals today, in one chart. Healthcare PE dwarfs every startup round.", hook: "Ranking chart with a surprising top", style: "Kobeissi Letter", src: [], graphic: { kind: "chart", datasetId: "deals_top", title: "Biggest disclosed deals today" } },
-    ],
-    engagement: [
-      { format: "poll", text: "Quick poll for founders, investors and MBA folks:", poll: { question: "What decides a startup's valuation most?", options: ["Growth rate", "Market size", "Team", "Investor demand"] }, hook: "Low-effort vote on a debatable question", style: "Original", src: [] },
-      { format: "thread", text: "Quiz: a PE fund buys a company at 10x EBITDA and sells at 10x five years later. Can it still make 2.5x? Answer in the reply.", thread: ["Yes. Returns come from EBITDA growth and paying down debt, not just a higher multiple."], hook: "Quiz with the answer in the reply drives engagement", style: "Original", src: [] },
-      { format: "single", text: "Debate: should early-stage funds in India take more domestic LP money even if it comes with shorter patience? Make your case.", hook: "Open question with two reasonable sides", style: "Original", src: [id("v")] },
-    ],
-    humor: [
-      { format: "single", text: "MBA life: 9 am lecture on 'work-life balance'. 2 am group call on the same assignment.", hook: "Relatable contrast", style: "Original", src: [], graphic: { kind: "meme", panels: [{ label: "The syllabus", text: "Session 4: Managing work-life balance" }, { label: "The group chat at 2 am", text: "can someone just make the last 3 slides" }] } },
-      { format: "single", text: "Every VC deck: 'We are the Uber of X.' Every founder in diligence: 'We are nothing like Uber.'", hook: "Industry in-joke", style: "Original", src: [], graphic: { kind: "meme", panels: [{ label: "In the pitch", text: "We're the Uber of B2B chemicals" }, { label: "In diligence", text: "We're completely unlike Uber, please stop asking" }] } },
-      { format: "single", text: "Finance student level up: you now see 'EBITDA' in a news headline and feel something.", hook: "Self-aware humor for the niche", style: "Original", src: [], graphic: { kind: "grid", label: "Starter pack", title: "The VC intern starter pack", points: ["40 tabs of market maps", "'Any thoughts?' DMs", "A TAM slide", "Cold coffee", "Founder podcast at 2x", "Notion page called 'Theses'"] } },
-    ],
-    journey: [
-      { format: "thread", text: "Week [n] of teaching myself VC and PE. What I read, learned, built and got wrong:", thread: ["Read: today's PE Desk stories on [deal] and the Academy lesson on the distribution waterfall.", "Learned: [one concept in your words].", "Built: [what you made this week].", "Got wrong: [one honest mistake]."], hook: "Weekly log readers can follow", style: "Original", src: [id("e")] },
-      { format: "single", text: "My 2026 Wrapped: [x] deals studied, [y] Academy lessons, top skill: [skill], biggest lesson: [lesson].", hook: "Year-end template everyone recognises", style: "Original", src: [], graphic: { kind: "grid", label: "2026 Wrapped", title: "My 2026 in finance, wrapped", points: ["[x] deals studied", "[y] lessons done", "Top skill: [skill]", "Biggest lesson: [lesson]"] } },
-      { format: "single", text: "Six months ago I couldn't read a term sheet. Today I [real milestone]. I didn't study more. I changed one thing: [what].", hook: "Before/after with a single change", style: "Sahil Bloom", src: [] },
-    ],
-    resources: [
-      { format: "thread", text: "3 essays worth your weekend if you want to understand how venture really works:", thread: ["1. Why seed funds need more shots on goal: the power law explained.", "2. What makes a great Series A board member.", "3. Founders, stop optimising for valuation."], hook: "Curated list with a clear audience", style: "Original", src: [id("i")] },
-      { format: "single", text: "If you're new to PE, learn these 5 terms first: EV, EBITDA, MOIC, IRR, leverage. Everything else builds on them.", hook: "Short list for beginners", style: "Tavaga", src: [] },
-      { format: "single", text: "The best free way to learn how Indian companies work: read the 'risk factors' section of any DRHP. It's honest in a way annual reports rarely are.", hook: "Unexpected resource recommendation", style: "Original", src: [id("v")] },
-    ],
-  };
-  const F = { news: [0, 23, 3], opinion: [25, 10, 11], explainer: [6, 35, 40], company: [30, 21, 29], casestudy: [28, 15, 23], journey: [42, 34, 17], ai: [8, 1, 22], data: [37, 5, 37], engagement: [16, 9, 30], humor: [4, 7, 33], resources: [19, 11, 27] };
-  const posts = [];
-  for (const c of cats) (T[c] || []).forEach((x, k) => posts.push({ category: c, formatId: (F[c] || [])[k] ?? 0, angle: x.hook.split(":")[0].slice(0, 40), format: x.format, text: x.text, thread: x.thread || [], poll: x.poll, hook: x.hook, style: x.style, sourceIds: x.src.filter(Boolean), graphic: x.graphic }));
-  return { posts };
+  const edit = p.startsWith("Some drafts sounded");
+  const blocks = p.split(/^### /m).slice(1);
+  if (edit) sim.edits = (sim.edits || 0) + 1;
+  return { posts: blocks.map((b, i) => {
+    const key = b.match(/^(P\d+)/)[1], n = Number(key.slice(1)), len = (b.match(/Length: (.*)/) || [])[1] || "";
+    const journey = /My learning log/.test(b), img = (b.match(/kind "(\w+)"/) || [])[1];
+    let text = `${CLEAN[(n + (edit ? 3 : 0)) % CLEAN.length]} ${["", "Odd one.", "Anyway.", "Might be wrong."][n % 4]}`.trim();
+    if (journey) text = "This week I finally understood [concept]. It took [number] tries and one very patient [person].";
+    if (!edit && FAULTS[key] && !journey) text = FAULTS[key];
+    if (sim.stubborn && FAULTS[key]) text = FAULTS[key];
+    return { key, text, thread: /^thread/.test(len) ? ["Then it got worse.", "They kept the old machine running for another year.", "Nobody asked why."] : /^the puzzle/.test(len) ? ["Shop B. It sells the same shelf six times over."] : [], poll: /^a one-line question/.test(len) ? { options: ["Sales", "Product", "Anyone who'll do both", "Nobody yet"] } : undefined, angle: "Small observation " + n, hook: "People will want to add their own example", graphic: img ? { kind: img, title: "One idea, drawn", points: ["Cash comes in first", "Supplier waits", "You use the gap", "Slows down, it bites"], example: "Say you sell for 100 today and pay 70 in 60 days", panels: [{ label: "The plan", text: "Finish by 9 pm" }, { label: "The plan at 2 am", text: "who has the latest version" }] } : undefined };
+  }) };
 }
 
 function fakeGemini(body, model) {
@@ -167,7 +123,7 @@ function fakeGemini(body, model) {
   const props = body.generationConfig.responseSchema?.properties || {};
   const all = ids(p);
   let json;
-  if (props.posts || /X post drafts/.test(p)) json = fakeX(p);
+  if (props.posts) { json = fakeX(p); (sim.xPrompts ||= []).push(p); }
   else if (props.brief || /business = b\*/.test(p)) {
     const b = all.filter((i) => i[0] === "b"), pol = all.filter((i) => i[0] === "p"), g = all.filter((i) => i[0] === "g");
     json = {
@@ -175,6 +131,7 @@ function fakeGemini(body, model) {
       business: b.slice(0, 10).map((id) => item(p, id)),
       policy: pol.filter((id) => !/rally/i.test(titleFor(p, id))).slice(0, 5).map((id, k) => item(p, id, { impact: [5, 4, 4, 3, 3][k], scope: ["Nationwide", "Nationwide", "Sector", "Sector", "Sector"][k], sector: ["Banking", "", "Capital markets", "Insurance, EV", "Electronics"][k] })),
       global: g.slice(0, 5).map((id) => item(p, id)),
+      caseOfDay: props.caseOfDay ? { id: b[0], type: "Pricing", title: "Can carmakers pass on the steel bill?", prompt: "Your client makes small cars. Steel prices have risen for three months in a row. Should it raise prices, and by how much?", clarify: ["How much of a car's cost is steel?", "Have rivals raised prices?", "Are supply contracts fixed?"], structure: ["Size of the hit: steel cost per car", "Customers: how sensitive are buyers of small cars", "Rivals: who moves first", "Other options: lighter design, longer contracts"], answer: "Raise a little on the models with waiting lists and hold on the entry model. It depends on whether rivals follow." } : undefined,
     };
   } else if (props.deals || /VC Desk/.test(p)) {
     const v = all.filter((i) => i[0] === "v"), e = all.filter((i) => i[0] === "e");
@@ -205,6 +162,7 @@ function fakeGemini(body, model) {
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, opts = {}) => {
+  if (/api\.(anthropic|openai)\.com/.test(String(url))) { sim.paidCalls = (sim.paidCalls || 0) + 1; return new Response("{}", { status: 401 }); }
   url = String(url);
   if (sim.delayMs) await new Promise((r) => setTimeout(r, sim.delayMs));
   const feed = FEEDS.find((f) => f.url === url);

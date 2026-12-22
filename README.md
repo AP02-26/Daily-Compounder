@@ -1,20 +1,22 @@
 # The Daily Compounder
 
-A daily portal for Indian business, startups and VC, private equity, high-impact policy, global news, live markets, a VC/PE Academy, an AI-builder Skill Lab and an X Studio of ready-to-edit post drafts.
+A daily portal for Indian business, startups and VC, private equity, high-impact policy, global news, live markets, a Consult Desk (daily case, concept and story), a VC/PE Academy, an AI-builder Skill Lab, a searchable deal tracker and an X Studio of post drafts.
 
-## How it works (v3)
+## How it works (v4)
 
 Everything runs on **Vercel**. GitHub only stores the code.
 
 | When | What happens | AI used |
 |---|---|---|
-| ~6 am IST daily (Vercel Cron) | **Morning edition**: reads ~50 feeds, merges duplicates, fetches publisher synopses for the top stories, then the AI editor writes the must-knows with analysis, news, VC Desk, PE Desk, AI tools, insider reads and **33 X Studio drafts** (11 categories × 3 options, each in a different format from the 42-format library) | Gemini Flash (7 calls) or Claude if configured |
+| ~6 am IST daily (Vercel Cron) | **Morning edition**: reads ~60 feeds, merges duplicates, fetches publisher synopses, then the AI editor writes the must-knows with analysis, news, VC and PE desks, AI tools, insider reads and one headline-based practice case | 3 free Gemini calls |
+| Right after | **X Studio**: the planner picks ~25 different topics, the writer drafts them, a check sends weak ones back once and drops the rest | 5-6 free Gemini calls |
+| **Write 10 new** button (X Studio) | Another batch on new topics, up to 8 times a day. Earlier drafts stay | 2-3 free Gemini calls |
 | Whenever someone opens the site and the edition is >90 min old | **Background refresh** of news, VC and PE desks. Visitors see the current edition instantly; the page updates itself when the new one is ready (new stories marked NEW) | Gemini Flash-Lite (2 calls) |
 | **Update now** button | Same refresh, on demand (at most every 12 minutes) | Flash-Lite |
 
 Editions are saved in **Vercel Blob** (free), so the site never shows a sample or times out. Each day's final edition goes to the Archive.
 
-**Free-tier fit:** free Gemini API keys allow about 20 requests a day for each fast model (Gemini 4 Hydrogen, tried first, then Flash) and far more for Flash-Lite. The site uses about 7 of those calls (morning) plus 2 Flash-Lite calls per refresh. If a model hits its daily limit, it switches to the other one automatically; if all AI is unavailable, it still publishes rule-ranked headlines. Note: a Gemini app / Google AI Pro subscription does **not** raise API limits.
+**Always free.** Only `GEMINI_API_KEY` (free tier) is used. When a model's free daily allowance runs out, the next free model takes over, ending with Flash-Lite, which has a much larger allowance. Paid models are ignored even if their keys are present, unless `ALLOW_PAID_AI=yes` is also set, and X Studio never uses them at all. Tip: keep the key in a Google project **without billing**, so Google can't charge for it either.
 
 ---
 
@@ -34,9 +36,7 @@ Replace the old files with these. The old GitHub Actions workflow **must be dele
 Project → **Settings → Environment Variables**:
 - `GEMINI_API_KEY`: your key from https://aistudio.google.com (required)
 - Optional `CRON_SECRET`: any random text; protects the daily schedule endpoint.
-- Optional `ANTHROPIC_API_KEY`: use Claude for the morning edition (better writing for analysis and X drafts). Defaults to `claude-sonnet-5-5`; set `CLAUDE_MODEL=claude-haiku-5-5` for a much cheaper option. Refreshes during the day stay on free Gemini.
-- Optional **paid Gemini for the morning edition** (e.g. Gemini 4 Neon, paid only, about $3 / $15 per million input / output tokens). In Google AI Studio create a **separate project** with billing on, make a key there, then add `GEMINI_PAID_API_KEY` = that key and `GEMINI_DEEP_MODEL` = `gemini-4-neon`. Optional `GEMINI_DEEP_THINKING` = `low` (default, cheapest), `medium` or `high`. Only the morning build uses it; daytime refreshes stay on your free key. If the paid model fails, the build falls back to the free models automatically. Keep the free and paid keys in different projects: turning on billing makes a project's usage billable.
-- Optional `OPENAI_API_KEY` + `OPENAI_MODEL`: use an OpenAI model for the morning edition instead.
+- Optional `STUDIO_PIN`: any word or number you choose. Makes X Studio private (it asks once per browser) and unlocks two extras: a "lean towards" topic box and "Teach it your voice", where you paste a few posts you've written.
 
 ### 4. Redeploy
 Deployments tab → ⋯ on the latest → **Redeploy** (needed after adding storage or variables). Pushing new code also redeploys.
@@ -57,7 +57,12 @@ The first visit shows "Preparing today's edition…" for 2–4 minutes, then fil
 | What | Where |
 |---|---|
 | News sources | `config/feeds.mjs` |
-| Editorial rules, analysis depth, X Studio categories and voice | `lib/prompts.mjs` |
+| Editorial rules and analysis depth | `lib/prompts.mjs` |
+| X Studio: evergreen topics | `lib/xtopics.mjs` |
+| X Studio: post types, how many of each, formats | `lib/xplan.mjs` (`TYPES`) |
+| X Studio: voice, example posts, banned phrases, quality rules | `lib/xwrite.mjs` |
+| Consult Desk concepts, stories, keywords | `public/content/consult.js` |
+| Consult Desk cases and casebook page index | `public/content/cases.js` |
 | Stories per section | `lib/edition.mjs` (`OUT`) |
 | Junk filters and ranking | `lib/rank.mjs` |
 | When refreshes happen | `lib/refresh.mjs` (`RULES`), `vercel.json` (cron) |
@@ -71,13 +76,14 @@ The first visit shows "Preparing today's edition…" for 2–4 minutes, then fil
 ## Develop locally (optional, Node 20+)
 ```
 npm install
-npm test            # 40 end-to-end checks with simulated news + AI
+npm test            # 79 end-to-end checks with simulated news + AI
 npm run dev         # http://localhost:3000 with simulated data
 node test/dev-server.mjs --live   # real feeds + your GEMINI_API_KEY (basic mode without Blob)
 ```
 
 ## Notes
 - Summaries and drafts are AI-written from headlines and short publisher synopses, in its own words, and always link to the original.
-- X Studio never gives investment advice; drafts with advice-like wording are flagged. Drafts that say "BREAKING" or "confirmed" get a check-the-source note, and journey templates are marked until you replace every [bracket] with your real details.
+- X Studio never gives investment advice: drafts with advice-like wording, figures that aren't in their source, or invented personal stories are dropped before they reach the page.
+- Consult Desk cases are original. The two casebooks are referenced by page number only; their text isn't in this repo.
 - The edition day starts at 5:30 am IST (midnight UTC), just before the morning build.
 - Market data is delayed and indicative. Nothing here is investment advice.
