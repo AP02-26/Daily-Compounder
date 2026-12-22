@@ -175,6 +175,8 @@ check("bad ids are ignored", rr.json.status === "bad-request");
 // the strict editor
 const slot = { cat: "company", kind: "evergreen", shape: "short", topic: { title: "Costco", note: "Caps its markup at roughly 14 to 15%." } };
 check("made-up numbers are caught", review(slot, { text: "Costco caps markup near 15% and has 861 stores, which is a lot of rotisserie chicken." }).hard.some((h) => /861/.test(h)));
+check("figures written in words are caught too", review({ ...slot, cat: "casestudy", topic: { title: "Ever Given", note: "In March 2021 one ship blocked the Suez Canal for six days." } }, { text: "One stuck ship held up ten percent of world trade for six days." }).hard.length === 1);
+check("there is always a real poll in the morning batch", P.some((p) => p.format === "poll" && p.poll.options.length >= 2));
 check("sourced numbers pass", !review(slot, { text: "Costco won't mark anything up more than about 15%. The shop is basically a perk of the card." }).hard.length);
 check("robotic phrasing is caught", ["Growth isn't the goal, it's the outcome.", "This is a game-changer for the landscape.", "The takeaway: cash is king.", "Not just a store but an experience."].every((t) => tells(t).length));
 check("normal writing isn't flagged", ["Isn't it odd that the lift has ads but no signal?", "I'd still pick the boring one.", "The water isn't free. Someone paid for the truck."].every((t) => !tells(t).length || t.startsWith("The water")));
