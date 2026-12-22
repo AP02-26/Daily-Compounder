@@ -1,7 +1,7 @@
 // Preview-only test bench (never merged to main). Answers only on preview deployments, which are behind Vercel login.
 const G = "https://generativelanguage.googleapis.com/v1beta";
 const UA = "DailyCompounder/1.0 (https://dailycompounder.vercel.app; personal study site)";
-const HOSTS = /^(?:[a-z]+\.)?(?:wikipedia\.org|wikimedia\.org|wikidata\.org|openverse\.org|openverse\.engineering|worldbank\.org|youtube\.com|finance\.yahoo\.com|news\.google\.com|bing\.com)$/;
+const HOSTS = /^(?:[a-z]+\.)?(?:wikipedia\.org|wikimedia\.org|wikidata\.org|openverse\.org|openverse\.engineering|worldbank\.org|youtube\.com|finance\.yahoo\.com|news\.google\.com|api\.gdeltproject\.org|api\.openalex\.org|api\.semanticscholar\.org)$/;
 const cut = (s, n) => String(s || "").slice(0, n);
 async function gem(model, body, ms = 200000) {
   const t = Date.now();
@@ -64,6 +64,7 @@ export default async function handler(req, res) {
       await Promise.all((q.get("u") || "").split(";;").map(async (u) => { try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", accept: "text/html,application/pdf,*/*" }, signal: AbortSignal.timeout(15000) }); const b = /html/.test(r.headers.get("content-type") || "") ? (await r.text()).match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim().slice(0, 90) : r.headers.get("content-type"); out[u] = `${r.status} ${b || ""}`; } catch (e) { out[u] = String(e.message || e); } }));
       return res.status(200).json(out);
     }
+    if (t === "page") { const p = await readPage(q.get("u"), { ms: 12000, max: Number(q.get("n") || 3000) }); return res.status(200).json(p); }
     if (t === "titles") return res.status(200).json(Object.fromEntries(await Promise.all((q.get("p") || "").split(";;").map(async (x) => [x, (await wikiPage(x))?.title || null]))));
     if (t === "wsearch") return res.status(200).json(Object.fromEntries(await Promise.all((q.get("p") || "").split("|").map(async (x) => [x, await wikiSearch(x, 4)]))));
     if (t === "news") return res.status(200).json(await newsFor(q.get("p"), { n: 12, when: q.get("w") || "1y" }));
