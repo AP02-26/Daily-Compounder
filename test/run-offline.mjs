@@ -11,9 +11,13 @@ const { readJSON, writeJSON, PATHS } = await import("../lib/store.mjs");
 const { buildEdition } = await import("../lib/edition.mjs");
 const { default: xApi } = await import("../api/xstudio.js");
 const { default: dealsApi } = await import("../api/deals.js");
-const { XPATHS } = await import("../lib/xstudio.mjs");
-const { planBatch, sameTopic, mixReport, TYPES } = await import("../lib/xplan.mjs");
-const { review, tells } = await import("../lib/xwrite.mjs");
+const X = await import("../lib/xstudio.mjs");
+const { planSlots, refreshMix, sameTopic, mixReport, TYPES, MORNING } = await import("../lib/xplan.mjs");
+const { review, tells, slogan, evalSum, tidy, postsFrom, cleanSketch } = await import("../lib/xwrite.mjs");
+const { seal, unseal } = await import("../lib/shelf.mjs");
+const { chapters } = await import("../lib/clips.mjs");
+const { xlen } = await import("../public/xlen.js");
+globalThis.__DC_SHELF = { own: ["I like castles and moats"], posts: Array.from({ length: 20 }, (_, i) => ({ id: "book-" + i, type: Object.keys(TYPES)[[0, 2, 3, 6, 7][i % 5]], title: "Library post " + i, parts: [`Library ${i}: a shop pays rent because it wants people to walk in.`, "And then it stops."], hooks: ["Another opening line here"], image: null, sources: [] })) };
 
 const keepAlive = setInterval(() => {}, 1000);
 let pass = 0, fail = 0;
@@ -40,10 +44,10 @@ check("VC desk: stories, deals, deal of day", ed.vc.stories.length >= 5 && ed.vc
 check("PE desk: stories, deals, deal of day with exits", ed.pe.stories.length >= 5 && ed.pe.deals.length >= 3 && ed.pe.dealOfDay?.exitRoutes?.length === 3, `${ed.pe.stories.length} stories, ${ed.pe.deals.length} deals`);
 check("AI tools + insider reads", ed.ai.length >= 3 && ed.insider.length >= 2);
 check("a headline turned into a practice case", ed.caseOfDay?.structure?.length >= 3 && !!ed.caseOfDay.link);
-check("news build doesn't write X posts itself", !ed.xstudio.posts.length);
+check("news build doesn't write X posts itself", !ed.xstudio);
 check("articles enriched with publisher synopses", ed.enriched >= 5, `${ed.enriched} stories got a fuller synopsis`);
 check("failing feeds recorded, not fatal", ed.feedHealth.some((h) => !h.ok) && ed.feedHealth.filter((h) => h.ok).length > 40, `${ed.feedHealth.filter((h) => h.ok).length}/${ed.feedHealth.length} ok`);
-check("deep build used Gemini 4 Hydrogen (best free model)", ed.models.some((m) => /hydrogen/.test(m)) && !ed.models.some((m) => /neon|carbon/.test(m)), ed.models.join(", "));
+check("deep build used the best free model", ed.models.some((m) => /helium|hydrogen/.test(m)) && !ed.models.some((m) => /neon|carbon/.test(m)), ed.models.join(", "));
 check("markets attached", ed.markets.quotes.length >= 10);
 
 // 2. Second visit: served from storage, no new build.
@@ -133,111 +137,176 @@ check("yesterday archived", r.json.days.includes("2026-12-19"), JSON.stringify(r
 r = await call(archiveApi, "/api/archive?day=2026-12-19");
 check("archived day readable", r.code === 200 && r.json.day === "2026-12-19");
 
-// 9b. X Studio: own file, own run, a different topic for every draft.
-const xs = async () => (await call(xApi, "/api/xstudio")).json;
-const settle = () => waitFor(async () => !!(await readJSON(XPATHS.lock))?.doneAt);
-mem.delete(XPATHS.state); mem.delete(XPATHS.lock); sim.edits = 0; sim.xPrompts = [];
+// 9b. X Studio: ideas and clips first, then three writing runs, each post on its own researched topic.
+const xs = async (h = {}, q = "") => (await call(xApi, "/api/xstudio" + q, h)).json;
+const xst = async () => X.upgrade(await readJSON(X.XPATHS.state));
+const settle = async (ms = 60000) => waitFor(async () => { const st = await xst(); return !!st.run && !X.running(st); }, ms);
+const backdate = async () => { const st = await xst(); if (st.run?.doneAt) st.run.doneAt = new Date(Date.now() - 30 * 6e4).toISOString(); await writeJSON(X.XPATHS.state, st); };
+mem.delete(X.XPATHS.state); sim.edits = 0; sim.xPrompts = [];
 let x = await xs();
-check("opening the page starts today's drafts in the background", x.writing === true && !x.batches.length);
+check("opening the page starts today's writing in the background", x.writing === true && !x.posts.length);
+let pol = await xs({}, "?poll=1");
+check("a progress check is tiny and starts nothing", pol.writing === true && !pol.posts && !pol.lib && JSON.stringify(pol).length < 700, `${JSON.stringify(pol).length} characters`);
 await settle(); x = await xs();
-let P = x.batches[0].posts;
-check("morning batch written", P.length >= 18 && !x.writing, `${P.length} drafts, ${JSON.stringify(x.lastRun.models)}, ${x.lastRun.rewritten} rewritten, ${x.lastRun.dropped} dropped`);
-check("no two drafts share a topic", new Set(P.map((p) => p.topic)).size === P.length);
-const nw = P.filter((p) => p.kind === "timely" && p.sources.length);
-check("no two news drafts are about the same story", nw.every((p, i) => nw.every((q, j) => i >= j || !sameTopic(p.topicTitle, q.topicTitle))), `${nw.length} from the news`);
-check("most drafts are not about today's news", P.filter((p) => p.kind === "evergreen").length > P.length / 2, `${P.filter((p) => p.kind === "evergreen").length}/${P.length} evergreen`);
-check("at least 12 different types", new Set(P.map((p) => p.category)).size >= 12, [...new Set(P.map((p) => p.category))].join(","));
-const allText = P.flatMap((p) => [p.text, ...p.thread]).join("\n");
-check("planted faults never reach the page", !/isn't about growth|undervalued|47\.3|I met a founder|Starter pack for a case competition team at 3 am:$/m.test(allText) && sim.edits >= 1, `${sim.edits} editor call(s)${allText.match(/isn't about growth|undervalued|47\.3|I met a founder|Starter pack for a case.*/)?.[0] || ""}`);
-check("every published draft passes the human-sounding check", P.every((p) => !tells([p.text, ...p.thread].join("\n")).length));
-check("each draft fits X's limit", P.every((p) => [p.text, ...p.thread].every((t) => [...t].length <= 280)));
-check("learning-log drafts keep [blanks]", P.filter((p) => p.category === "journey").every((p) => p.blanks));
+const clips = x.posts.filter((p) => p.type === "clip");
+check("run 1: podcast clips with exact, sane times", clips.length >= 3 && clips.every((p) => /^[\w-]{11}$/.test(p.clip.v) && p.clip.end - p.clip.start >= 15 && p.clip.end - p.clip.start <= 140 && p.clip.start > 60 && p.sources[0].url.includes(`t=${p.clip.start}s`)), `${clips.length} clips, e.g. ${clips[0]?.clip.start}-${clips[0]?.clip.end}`);
+check("shorts are never used as clips", !clips.some((p) => p.clip.title === "Episode 1 about shops" && p.clip.v.endsWith("w")));
+check("run 1: the scout's ideas are kept for later runs", (await xst()).briefs.length >= 6 && !(await xst()).briefs.some((b) => /rumour/.test(b.title)), `${(await xst()).briefs.length} ideas, unsourced ones dropped`);
+for (let i = 1; i < MORNING.length; i++) { if (!X.running(await xst())) await xs(); await settle(); }
+x = await xs();
+let P = x.posts.filter((p) => p.type !== "clip"), st0 = await xst();
+check("the whole morning is written in separate runs", st0.step === MORNING.length && x.runs.length === MORNING.length && !x.writing, `${x.posts.length} posts in ${x.runs.length} runs, ${sim.edits} editor calls`);
+check("30+ new posts a morning, plus library picks", P.length + clips.length >= 30 && x.picks.length === X.XRULES.libraryPerDay, `${P.length} written, ${clips.length} clips, ${x.picks.length} from the library`);
+check("no two posts share a topic", new Set(P.map((p) => p.topic)).size === P.length);
+const nw = P.filter((p) => p.topic.startsWith("s:"));
+check("no two news posts are about the same story", nw.every((p, i) => nw.every((q, j) => i >= j || p.topic !== q.topic)), `${nw.length} from the news`);
+check("at least 8 different types", new Set(x.posts.map((p) => p.type)).size >= 8, [...new Set(x.posts.map((p) => p.type))].join(","));
+const allText = P.flatMap((p) => p.parts).join("\n");
+check("planted faults never reach the page", !/isn't about growth|undervalued|47\.3|I met a founder|made 25%/.test(allText) && sim.edits >= 1);
+check("every published post passes the human-sounding check", P.every((p) => p.parts.every((t) => !tells(t).length)));
+check("every part fits X's own character count", x.posts.every((p) => p.parts.every((t) => xlen(t) <= 280)));
+check("researched posts carry sources and the facts used", P.filter((p) => ["breakdown", "concept", "read", "numbers"].includes(p.type)).every((p) => p.sources.length && p.facts.length));
+check("number posts carry a chart drawn from fetched data", P.filter((p) => p.type === "numbers").length >= 1 && P.filter((p) => p.type === "numbers").every((p) => p.image.k === "chart" && (p.image.c.rows || p.image.c.series).length));
+check("photos come with a link and a credit line", P.some((p) => p.image?.k === "photo") && P.filter((p) => p.image?.k === "photo").every((p) => p.image.opts.every((o) => /^https:/.test(o.page) && /A\. Person/.test(o.credit) && !o.free)));
+check("weak models never write a post", st0.usage && x.lastRun.models.every((m) => !/lite/.test(m)), x.lastRun.models.join(", "));
+check("nothing is written twice on a later visit", (await xs()).writing === false && (await xst()).run.mode === "morning");
+r = await xs({}, "?lib=1");
+check("the library is sent once, when asked for", r.lib.length === 20 && r.lib[0].id.startsWith("lib:") && !(await xs()).lib);
 
 // the refresh button
-let rr = await call(xApi, "/api/xstudio", {}, { action: "refresh", types: ["humor", "consulting"] });
+let rr = await call(xApi, "/api/xstudio", {}, { action: "refresh", types: ["quiz", "concept"] });
 check("refresh starts and returns at once", rr.json.status === "started");
 rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" });
 check("a second tap while writing is harmless", rr.json.status === "running");
 await settle(); x = await xs();
-check("refresh adds a new batch and keeps the old one", x.batches.length === 2 && x.batches[1].posts.length === P.length);
-check("only the chosen types", x.batches[0].posts.every((p) => ["humor", "consulting"].includes(p.category)), `${x.batches[0].posts.length} drafts`);
-check("refresh never repeats a topic", !x.batches[0].posts.some((p) => P.some((q) => q.topic === p.topic)));
+let N = x.posts.filter((p) => p.batch === x.batches[0]);
+check("refresh adds new posts and keeps the old ones", x.runs.length === MORNING.length + 1 && x.posts.length > P.length + clips.length && N.length >= 8, `${N.length} new`);
+check("only the chosen types", N.every((p) => ["quiz", "concept"].includes(p.type)));
+check("refresh never repeats a topic", !N.some((p) => P.some((q) => q.topic === p.topic)));
 check("refresh counted", x.refreshesLeft === x.refreshPerDay - 1);
 check("X Studio only ever used the free key", sim.keys.every((k) => k.startsWith("test-key:")));
 
+// two visits at the same moment must not start two runs
+await backdate(); { const q = await xst(); q.step = 3; await writeJSON(X.XPATHS.state, q); }
+const pair = await Promise.all([1, 2, 3].map(() => X.startX({ mode: "morning", background: false })));
+check("simultaneous visits start only one run", pair.filter((p) => ["built", "failed"].includes(p.status)).length === 1, pair.map((p) => p.status).join(","));
+
+// "write about this"
+rr = await call(xApi, "/api/xstudio", {}, { action: "ask", topic: "Why do banks open branches right next to each other?", image: true });
+check("his own topic: two versions, short and fuller, with sources and a picture", rr.json.status === "ok" && rr.json.batch.posts.length === 2 && rr.json.batch.posts[0].parts.length === 1 && rr.json.batch.posts[1].parts.length > 1 && rr.json.batch.posts.every((p) => p.sources.length && p.image?.k === "photo"));
+rr = await call(xApi, "/api/xstudio", {}, { action: "ask", topic: "Why do banks open branches right next to each other?", image: false });
+check("without the image box ticked there is no picture", rr.json.status === "ok" && rr.json.batch.posts.every((p) => !p.image));
+rr = await call(xApi, "/api/xstudio", {}, { action: "ask", topic: "this bit was great https://www.youtube.com/watch?v=abcdefghijk&t=600" });
+check("a YouTube link becomes a clip with times", rr.json.status === "ok" && rr.json.batch.posts[0].clip.v === "abcdefghijk" && rr.json.batch.posts[0].clip.start > 500, JSON.stringify(rr.json.batch?.posts[0].clip || rr.json).slice(0, 90));
+x = await xs(); check("asked posts are saved and counted", x.runs.filter((q) => q.mode === "asked").length === 3 && x.asksLeft === x.asksPerDay - 3);
+sim.gemini = "all-quota"; rr = await call(xApi, "/api/xstudio", {}, { action: "ask", topic: "Why are airports far from cities?" }); sim.gemini = "ok";
+check("a failed try says why and isn't counted", rr.json.status === "failed" && !!rr.json.error && (await xs()).asksLeft === x.asksLeft, rr.json.error);
+{ const q = await xst(); q.usage = null; await writeJSON(X.XPATHS.state, q); }
+rr = await call(xApi, "/api/xstudio", {}, { action: "rework", how: "shorter", post: { type: "breakdown", title: "t", parts: P[0].parts, facts: P[0].facts } });
+check("rewrite buttons return a new version", rr.json.status === "ok" && rr.json.parts.length >= 1);
+check("a made-up rewrite request is refused", (await call(xApi, "/api/xstudio", {}, { action: "rework", how: "nope", post: { parts: ["x"] } })).json.status === "bad-request");
+
 // memory: posted topics stay away, and gaps get filled
-const id0 = x.batches[1].posts.find((p) => p.category === "explainer").id;
-rr = await call(xApi, "/api/xstudio", {}, { action: "posted", id: id0 });
-check("marking as posted is remembered", rr.json.mix.rows.explainer.posted === 1 && (await xs()).batches[1].posts.find((p) => p.id === id0).posted);
-const st1 = await readJSON(XPATHS.state), topic0 = st1.history.find((h) => h.id === id0).topic;
-let again = 0;
-for (let d = 1; d <= 40; d++) { const day = new Date(Date.now() + d * 864e5).toISOString().slice(0, 10); const pl = planBatch({ ed: ed6, history: st1.history, today: day, salt: String(d) }); if (pl.some((s) => s.topic.key === topic0)) again++; }
+const c0 = x.posts.find((p) => p.type === "concept"), b0 = x.posts.find((p) => p.type === "breakdown");
+rr = await call(xApi, "/api/xstudio", {}, { action: "marks", marks: [{ id: c0.id, action: "posted" }, { id: b0.id, action: "skip", why: "basic" }, { id: "lib:book-1", action: "posted" }] });
+check("several marks are saved in one go", rr.json.status === "ok" && rr.json.mix.total === 2 && (await xs()).flags[c0.id].posted === 1 && (await xs()).flags["lib:book-1"].posted === 1);
+const st1 = await xst(); let again = 0;
+for (let d = 1; d <= 40; d++) { const day = new Date(Date.now() + d * 864e5).toISOString().slice(0, 10); if (planSlots({ mix: { concept: 6, breakdown: 6 }, ed: ed6, history: st1.history, today: day, salt: String(d) }).some((s) => s.topic.key === c0.topic)) again++; }
 check("a posted topic doesn't come back in the next 40 days", again === 0);
-check("the mix report puts unposted types first", x.mix.due.length === 14 && (await xs()).mix.due.at(-1) === "explainer");
-rr = await call(xApi, "/api/xstudio", {}, { action: "posted", id: "nope" });
-check("bad ids are ignored", rr.json.status === "bad-request");
+check("the mix report puts unposted types first", rr.json.mix.due.length === 10 && ["concept", TYPES[globalThis.__DC_SHELF.posts[1].type] && globalThis.__DC_SHELF.posts[1].type].includes(rr.json.mix.due.at(-1)));
+check("a posted library post isn't picked again tomorrow", (() => { for (let d = 1; d < 30; d++) { const day = new Date(Date.now() + d * 864e5).toISOString().slice(0, 10); if (X.libraryPicks(st1.history, day).includes("book-1")) return false; } return true; })());
+check("bad ids are ignored", (await call(xApi, "/api/xstudio", {}, { action: "marks", marks: [{ id: "../x", action: "posted" }] })).json.status === "bad-request");
+sim.xPrompts = []; await backdate(); await call(xApi, "/api/xstudio", {}, { action: "refresh", types: ["breakdown"] }); await settle();
+check("the writer is told what he turned down and why", sim.xPrompts.some((p) => /TURNED THESE DOWN/.test(p) && /too basic/.test(p)));
+check("the writer sees finished examples and his own past posts", sim.xPrompts.some((p) => /THE STANDARD/.test(p) && /Library \d+: a shop pays rent/.test(p) && /castles and moats/.test(p)));
 
 // a month of mornings: variety holds up
-{ const hist = []; let clash = 0; const seen = {};
-  for (let d = 0; d < 30; d++) { const day = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10); const pl = planBatch({ ed: { ...ed6, day }, history: hist, today: day, salt: day });
-    for (const s of pl) { if (s.kind === "evergreen" && seen[s.topic.key] !== undefined && d - seen[s.topic.key] < 7) clash++; seen[s.topic.key] = d; hist.push({ id: `${d}-${s.key}`, day, topic: s.topic.key, title: s.topic.title, cat: s.cat, shape: s.shape, format: s.format }); } }
-  check("30 mornings: no evergreen topic repeats within a week", clash <= 4, `${clash} early repeats, ${Object.keys(seen).length} topics used`); }
+{ const hist = []; let clash = 0, thin = 0; const seen = {};
+  for (let d = 0; d < 30; d++) { const day = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10);
+    for (const [k, mix] of MORNING.slice(1).entries()) { const pl = planSlots({ mix, ed: { ...ed6, day }, history: hist, today: day, salt: day + k }), want = Object.values(mix).reduce((a, q) => a + q, 0); if (pl.length < want - 4) thin++;
+      for (const s of pl) { if (!s.topic.key.startsWith("s:") && seen[s.topic.key] !== undefined && d - seen[s.topic.key] < 6) clash++; seen[s.topic.key] = d; hist.push({ id: `${d}-${k}-${s.key}`, day, topic: s.topic.key, title: s.topic.title, type: s.type, open: "" }); } } }
+  check("30 mornings from the topic bank alone: no topic repeats within 6 days", clash <= 6 && thin <= 3, `${clash} early repeats, ${thin} short runs, ${Object.keys(seen).length} topics used`); }
+check("a surprise refresh adds up to 12 and skips what he keeps rejecting", (() => { const h = Array.from({ length: 5 }, (_, i) => ({ id: "q" + i, day: ed6.day, type: "read", skipped: 1, pd: ed6.day, topic: "z" + i, title: "z" })); const m = refreshMix(null, h, ed6.day); return Object.values(m).reduce((a, q) => a + q, 0) === 12 && !m.read; })());
 
 // the strict editor
-const slot = { cat: "company", kind: "evergreen", shape: "short", topic: { title: "Costco", note: "Caps its markup at roughly 14 to 15%." } };
-check("made-up numbers are caught", review(slot, { text: "Costco caps markup near 15% and has 861 stores, which is a lot of rotisserie chicken." }).hard.some((h) => /861/.test(h)));
-const { postsFrom } = await import("../lib/xwrite.mjs");
-check("odd reply shapes are understood", postsFrom([{ key: "### P3", text: "a" }])[0].key === "P3" && postsFrom({ drafts: [{ key: 4, text: "b" }] })[0].key === "P4" && postsFrom({ posts: [{ text: "c" }] })[0].key === "" && postsFrom(null).length === 0);
-check("figures written in words are caught too", review({ ...slot, cat: "casestudy", topic: { title: "Ever Given", note: "In March 2021 one ship blocked the Suez Canal for six days." } }, { text: "One stuck ship held up ten percent of world trade for six days." }).hard.length === 1);
-check("there is always a real poll in the morning batch", P.some((p) => p.format === "poll" && p.poll.options.length >= 2));
-check("sourced numbers pass", !review(slot, { text: "Costco won't mark anything up more than about 15%. The shop is basically a perk of the card." }).hard.length);
-check("robotic phrasing is caught", ["Growth isn't the goal, it's the outcome.", "This is a game-changer for the landscape.", "The takeaway: cash is king.", "Not just a store but an experience."].every((t) => tells(t).length));
-check("normal writing isn't flagged", ["Isn't it odd that the lift has ads but no signal?", "I'd still pick the boring one.", "The water isn't free. Someone paid for the truck."].every((t) => !tells(t).length || t.startsWith("The water")));
+const slot = { type: "breakdown", topic: { title: "Costco", angle: "", key: "x" }, raw: "Caps its markup at roughly 14 to 15%. It sold 861 hot dogs because they are cheap.", sources: [], lines: [] };
+const rv = (t, o = {}) => review({ ...slot, ...o.slot }, { parts: [].concat(t), calc: o.calc || [], hooks: [] });
+check("made-up numbers are caught", rv("Costco caps markup near 15% and runs 723 stores because it can.").hard.some((h) => /723/.test(h)));
+check("sourced numbers pass", !rv("Costco won't mark anything up more than about 15%, because the shop is a perk of the card.").hard.length);
+check("numbers behind a checked sum pass, wrong sums don't", !rv("Say 40 people pay ₹120 each, so you get ₹4,800 because everyone turns up.", { calc: [{ sum: "40*120", is: 4800 }] }).hard.length && rv("Say 40 people pay ₹120 each, so you get ₹5,200.", { calc: [{ sum: "40*120", is: 5200 }] }).hard.some((h) => /sum is wrong/.test(h)));
+check("sums: loans and payment streams", Math.abs(evalSum("irr(-57500,10000,10000,10000,10000,10000,10000)") - 0.012297) < 1e-4 && Math.abs(evalSum("npv(0.08,100,100)") - 178.326) < 0.01 && Number.isNaN(evalSum("process.exit(1)")) && Number.isNaN(evalSum("fetch(1)")));
+check("made-up quotations are caught", rv('He said "we never once raised the price of a hot dog in all these years" because he meant it.').soft.some((h) => /quotation/.test(h)));
+check("robotic phrasing is caught", ["Growth isn't the goal, it's the outcome.", "This is a game-changer for the landscape.", "The takeaway: cash is king.", "Not just a store but an experience.", "The result? More cash.", "Here's why it works."].every((t) => tells(t).length));
+check("closing slogans are caught, real endings aren't", slogan("It works. Speed wins.") && slogan("They own the shop. That's the moat.") && !slogan("Who goes first?") && !slogan("I keep going back and forth on this.") && !slogan("It took 3 years."));
+check("normal writing isn't flagged", ["Isn't it odd that the lift has ads but no signal?", "I'd still pick the boring one.", "Ships didn't get faster. Waiting got shorter."].every((t) => !tells(t).length));
+check("X's character count: ₹ and emoji are 2, links 23", xlen("₹100") === 5 && xlen("hi 👇") === 5 && xlen("https://example.com/a/very/long/link/that/goes/on") === 23);
+check("mechanical fixes", tidy({ key: "P1", parts: ["1/ Rs 500 is 5 percent — a lot"], hooks: [] }).parts[0] === "₹500 is 5%, a lot");
+check("odd reply shapes are understood", postsFrom([{ key: "### P3", parts: ["a"] }])[0].key === "P3" && postsFrom({ drafts: [{ key: 4, parts: ["b"] }] })[0].key === "P4" && postsFrom(null).length === 0);
+check("a broken sketch is left out, a good one kept", !cleanSketch({ layout: "bars", title: "x", items: [{ label: "a", value: "lots" }, { label: "b", value: 2 }] }) && cleanSketch({ layout: "flow", title: "x", items: [{ label: "a" }, { label: "b" }, { label: "c" }] }).items.length === 3);
+check("chapter times are read from a description", chapters("0:00 Intro\n12:47 - What a VC does\n(1:02:10) End").map((c) => c.at).join() === "0,767,3730");
+check("the library opens only with the right key", unseal(seal({ a: 1 }, "k1"), "k1").a === 1 && (() => { try { unseal(seal({ a: 1 }, "k1"), "k2"); return false; } catch { return true; } })());
 
 // free AI down: page explains, nothing lost
-sim.gemini = "all-quota"; { const l = await readJSON(XPATHS.lock); l.doneAt = new Date(Date.now() - 5 * 6e4).toISOString(); await writeJSON(XPATHS.lock, l); }
+sim.gemini = "all-quota"; await backdate(); const before = await xs();
 rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); await settle(); const xq = await xs();
-check("AI unavailable: old drafts stay, reason shown, refresh not used up", xq.batches.length === 2 && /free AI/.test(xq.lastError || "") && xq.refreshesLeft === x.refreshesLeft, xq.lastError?.slice(0, 70));
-sim.gemini = "ok"; { const q = await readJSON(XPATHS.state); q.usage = null; await writeJSON(XPATHS.state, q); } // (next day's allowance)
+check("allowance used up: old posts stay, the page says so, refresh not used up", xq.posts.length === before.posts.length && xq.waiting === true && xq.refreshesLeft === before.refreshesLeft);
+rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); check("another refresh says when it resets instead of trying", rr.json.status === "waiting" && /1:30/.test(rr.json.error));
+{ // a morning run that finds nothing left is not a failed try: the step stays for later
+  const q = await xst(); await writeJSON(X.XPATHS.state, { ...q, step: 2, tries: {}, run: null });
+  const { startX } = X; const r = await startX({ mode: "morning", background: false }); const a = await xst();
+  check("morning posts wait for the reset instead of being skipped", r.status === "failed" && a.step === 2 && !a.tries[2] && X.waiting(a), JSON.stringify({ r: r.status, step: a.step, t: a.tries }));
+  { const p = await xs(); check("a morning without AI shows more from the library", a.more === X.editionToday() ? p.picks.length === X.XRULES.libraryOnDryDays : p.picks.length === X.XRULES.libraryPerDay, `${p.picks.length} picks`); }
+  check("no more attempts until then", (await startX({ mode: "morning", background: false })).status === "fresh");
+  await writeJSON(X.XPATHS.state, { ...a, step: q.step, tries: q.tries, run: { ...a.run, dry: "2026-01-01" }, usage: null }); // (next day's allowance)
+  check("after the reset it writes again", !X.waiting(await xst()));
+}
+sim.gemini = "ok";
+// Wikipedia asks us to slow down: wait and carry on
+sim.wikiBusy = 2; { const { wikiPage } = await import("../lib/research.mjs"); check("a busy library is retried politely", (await wikiPage("Fresh Page " + Date.now()))?.text.length > 200); }
+
+// moving up from the previous version keeps his history and voice
+{ const keep = await readJSON(X.XPATHS.state); const old = X.upgrade({ day: "2026-12-21", batches: [{ posts: [{ id: "1221-1" }] }], history: [{ id: "1221-1", day: "2026-12-21", topic: "t:neg-wc", title: "Negative working capital", cat: "explainer", posted: 1, shape: "short" }], voice: "short sentences", usage: null });
+  check("the old memory is carried over", old.v === 5 && old.history[0].type === "concept" && old.history[0].posted === 1 && old.voice === "short sentences" && !old.batches.length);
+  const nd = X.rollover({ ...keep, day: "2026-12-01", days: { "2026-11-02": ["old"] } }, "2026-12-02"); check("a new day keeps yesterday's posts and clears out old files", nd.days["2026-12-01"].length > 0 && !nd.days["2026-11-02"] && nd.expired[0] === "xstudio/day/2026-11-02/old.json" && nd.step === 0); }
 
 // the lock: nothing leaves the server without the code
 process.env.STUDIO_PIN = "7310"; // test value
-const { makePass, LOCK } = await import("../lib/lock.mjs");
+const { LOCK } = await import("../lib/lock.mjs");
 let lk = await xs();
-check("locked: no drafts, topics or counts are sent", lk.locked === true && lk.ready === true && !lk.batches && !lk.mix && Object.keys(lk).length === 3, JSON.stringify(lk));
-for (const a of [{ action: "refresh" }, { action: "posted", id: id0 }, { action: "voice", text: "x" }]) check(`locked: "${a.action}" refused`, (await call(xApi, "/api/xstudio", {}, a)).code === 401);
+check("locked: no posts, topics or counts are sent", lk.locked === true && lk.ready === true && !lk.posts && !lk.mix && Object.keys(lk).length === 3, JSON.stringify(lk));
+for (const q of ["?lib=1", "?poll=1", `?day=${ed6.day}`]) check(`locked: ${q} reveals nothing`, Object.keys(await xs({}, q)).sort().join() === "locked,ready,storage");
+for (const a of [{ action: "refresh" }, { action: "marks", marks: [{ id: c0.id, action: "posted" }] }, { action: "voice", text: "x" }, { action: "ask", topic: "anything at all" }, { action: "rework", how: "shorter", post: { parts: ["x"] } }]) check(`locked: "${a.action}" refused`, (await call(xApi, "/api/xstudio", {}, a)).code === 401);
 check("locked: a made-up pass is refused", (await call(xApi, "/api/xstudio", { "x-studio-pass": `${Date.now() + 1e7}.abc` })).json.locked === true);
 rr = await call(xApi, "/api/xstudio", { "x-forwarded-for": "1.1.1.1" }, { action: "unlock", pin: "0000" });
 check("wrong code: refused, tries counted", rr.json.status === "wrong" && rr.json.left === LOCK.perVisitor - 1 && !rr.json.pass);
 rr = await call(xApi, "/api/xstudio", { "x-forwarded-for": "1.1.1.1" }, { action: "unlock", pin: "7310" });
-const passH = { "x-studio-pass": rr.json.pass };
-check("right code opens it", rr.json.status === "ok" && (await call(xApi, "/api/xstudio", passH)).json.batches.length === 2);
+const passH = { "x-studio-pass": rr.json.pass }, nPosts = (await xs(passH)).posts.length;
+check("right code opens it", rr.json.status === "ok" && nPosts > 30);
 for (let i = 0; i < 5; i++) rr = await call(xApi, "/api/xstudio", { "x-forwarded-for": "2.2.2.2" }, { action: "unlock", pin: "000" + i });
 rr = await call(xApi, "/api/xstudio", { "x-forwarded-for": "2.2.2.2" }, { action: "unlock", pin: "7310" });
 check("after 5 wrong tries even the right code waits", rr.json.status === "blocked" && rr.json.minutes > 0);
 const burst = await Promise.all(Array.from({ length: 60 }, (_, i) => call(xApi, "/api/xstudio", { "x-forwarded-for": "3.3.3.3" }, { action: "unlock", pin: String(1000 + i) })));
 check("60 guesses at once: at most 5 are checked", burst.filter((x) => x.json.status === "wrong").length <= 5, `${burst.filter((x) => x.json.status === "wrong").length} checked`);
-check("someone else being blocked doesn't lock him out", (await call(xApi, "/api/xstudio", passH)).json.batches?.length === 2 && (await call(xApi, "/api/xstudio", { "x-forwarded-for": "4.4.4.4" }, { action: "unlock", pin: "7310" })).json.status === "ok");
-{ const old = process.env.STUDIO_PIN; process.env.STUDIO_PIN = "5555"; check("changing the code cancels old passes", (await call(xApi, "/api/xstudio", passH)).json.locked === true); process.env.STUDIO_PIN = old; }
-check("passes expire", await (async () => { const real = Date.now; Date.now = () => real() + 13 * 36e5; const l = (await call(xApi, "/api/xstudio", passH)).json.locked; Date.now = real; return l === true; })());
+check("someone else being blocked doesn't lock him out", (await xs(passH)).posts?.length === nPosts && (await call(xApi, "/api/xstudio", { "x-forwarded-for": "4.4.4.4" }, { action: "unlock", pin: "7310" })).json.status === "ok");
+{ const old = process.env.STUDIO_PIN; process.env.STUDIO_PIN = "5555"; check("changing the code cancels old passes", (await xs(passH)).locked === true); process.env.STUDIO_PIN = old; }
+check("passes expire", await (async () => { const real = Date.now; Date.now = () => real() + 13 * 36e5; const l = (await xs(passH)).locked; Date.now = real; return l === true; })());
 r = await call(statusApi, "/api/status");
-check("the status page never shows the code or any draft text", !JSON.stringify(r.json).includes("7310") && r.json.keys.studioPin === true && !P.some((p) => JSON.stringify(r.json).includes(p.text)));
+check("the status page never shows the code or any post text", !JSON.stringify(r.json).includes("7310") && r.json.keys.studioPin === true && !P.some((p) => JSON.stringify(r.json).includes(p.parts[0].slice(0, 40))));
 r = await call(editionApi, "/api/edition?poll=1");
 check("the rest of the site stays open while X Studio is locked", r.code === 200 && r.json.business.length >= 5 && (await call(dealsApi, "/api/deals")).code === 200 && r.json.xstudio === undefined);
 rr = await call(xApi, "/api/xstudio", {}, { action: "morning" });
-check("the daily run still works while locked, and reveals nothing", rr.code === 200 && rr.json.status === "fresh" && !rr.json.batches);
-{ // the news build's hand-over failed: a visit while locked must still start the day's drafts
-  const keep = await readJSON(XPATHS.state), l0 = await readJSON(XPATHS.lock);
-  await writeJSON(XPATHS.state, { ...keep, batches: [], attempts: 0 }); await writeJSON(XPATHS.lock, { ...(l0 || {}), doneAt: new Date(Date.now() - 36e5).toISOString() });
-  const v = await xs(); await settle(); const after = await readJSON(XPATHS.state);
-  check("a visit while locked still starts missing drafts, and shows none", v.locked === true && Object.keys(v).length === 3 && after.batches.length === 1, `${after.batches.length} batch`);
-  await writeJSON(XPATHS.state, keep);
+check("the daily run still works while locked, and reveals nothing", rr.code === 200 && rr.json.status === "fresh" && Object.keys(rr.json).length === 1);
+{ // the news build's hand-over failed: a visit while locked must still start the day's posts
+  const keep = await readJSON(X.XPATHS.state); await writeJSON(X.XPATHS.state, { ...keep, step: 3, batches: [], run: null });
+  const v = await xs(); await settle(); const after = await xst();
+  check("a visit while locked still starts missing posts, and shows none", v.locked === true && Object.keys(v).length === 3 && after.batches.length === 1, `${after.batches.length} run`);
+  await writeJSON(X.XPATHS.state, keep);
 }
 rr = await call(xApi, "/api/xstudio", passH, { action: "voice", text: "I write short. Mostly lowercase. I like trains." });
 check("voice saved", rr.json.status === "ok");
-{ const l = await readJSON(XPATHS.lock); l.doneAt = new Date(Date.now() - 5 * 6e4).toISOString(); await writeJSON(XPATHS.lock, l); }
-sim.xPrompts = []; await call(xApi, "/api/xstudio", passH, { action: "refresh", steer: "railways" }); await settle();
-check("the next batch uses his voice and the topic he typed", sim.xPrompts.some((p) => /I like trains/.test(p) && /railways/.test(p)));
+await backdate(); sim.xPrompts = []; sim.scouts = []; await call(xApi, "/api/xstudio", passH, { action: "refresh", steer: "railways" }); await settle();
+check("the next batch uses his voice and the topic he typed", sim.xPrompts.some((p) => /I like trains/.test(p) && /railways/.test(p)) && sim.scouts.some((p) => /railways/.test(p)));
+x = await xs(passH); check("old days can be opened", (await (async () => { const q = await xst(); q.days = { "2026-12-01": [x.batches[0]] }; await writeJSON(X.XPATHS.state, q); mem.set("xstudio/day/2026-12-01/" + x.batches[0] + ".json", mem.get(`xstudio/day/${x.day}/${x.batches[0]}.json`)); return (await xs(passH, "?day=2026-12-01")).posts.length; })()) > 0);
 delete process.env.STUDIO_PIN;
 
 // deal tracker
@@ -246,7 +315,7 @@ check("deal tracker collects deals without duplicates", r.json.deals.length >= 5
 
 // 10. Status endpoint
 r = await call(statusApi, "/api/status");
-check("status shows storage, keys (as booleans) and feed health", r.json.storage === "memory" && r.json.keys.gemini === true && r.json.feedHealth.length > 40 && !JSON.stringify(r.json).includes("test-key") && r.json.xstudio.drafts > 0);
+check("status shows storage, keys (as booleans) and feed health", r.json.storage === "memory" && r.json.keys.gemini === true && r.json.feedHealth.length > 40 && !JSON.stringify(r.json).includes("test-key") && r.json.xstudio.drafts > 0 && r.json.storageUse.limits.w === 2000);
 
 // 11. Advice-wording guard
 const { adviceFlags } = await import("../lib/xdata.mjs");
@@ -255,7 +324,7 @@ check("advice wording is flagged", adviceFlags("This stock is undervalued, buy t
 // 12. Basic mode (no storage) still works
 delete globalThis.__DC_MEMSTORE;
 r = await call(editionApi, "/api/edition");
-check("basic mode (no Blob) builds on request on Flash-Lite", r.code === 200 && r.json._meta.storage === "none" && r.json.business.length >= 5 && r.json.models.some((m) => /lite/.test(m)) && r.json.xstudio.posts.length >= 5, `${r.json.models?.join(", ")}, ${r.json.xstudio.posts.length} drafts`);
+check("basic mode (no Blob) builds on request on Flash-Lite", r.code === 200 && r.json._meta.storage === "none" && r.json.business.length >= 5 && r.json.models.some((m) => /lite/.test(m)), r.json.models?.join(", "));
 
 // 13. Optional paid model (e.g. Gemini 4 Neon) for the morning edition only, on its own billed key.
 sim.gemini = "ok"; sim.keys = [];

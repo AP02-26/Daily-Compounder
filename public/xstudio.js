@@ -1,156 +1,215 @@
-// X Studio page: today's drafts as a mixed feed, a refresh panel, posting tools and the "what have I posted" checker.
+// X Studio: finished posts to copy, a box to ask for one on any topic, and a record of what has been posted.
 import { PLAYBOOK, HOOKS, CHECKLIST, CATEGORY_INFO } from "./content/xplaybook.js";
-import { FORMATS, formatById } from "./content/xformats.js";
-import { drawGraphic } from "./graphics.js";
+import { FORMATS } from "./content/xformats.js";
+import { drawArt, artRatio } from "./postart.js";
+import { xlen, LIMIT } from "./xlen.js";
+
+const TYPE = {
+  breakdown: ["How it works", "A business or system taken apart: why it works, what others lose, what happens next."],
+  news: ["Behind the news", "One level below a headline from today."],
+  concept: ["Concepts", "Finance, economics and strategy ideas with a small worked example."],
+  read: ["From my reading", "One idea from a book, letter or paper."],
+  clip: ["Podcast clips", "What to post, which video, and the exact times to cut."],
+  numbers: ["Numbers", "A clean chart from World Bank data and the one thing it shows."],
+  list: ["Lists", "Lists people save."],
+  quiz: ["Interview questions", "Question first, answer in part 2."],
+  howto: ["AI and tools", "Things worth copying tonight."],
+  take: ["Thinking out loud", "Short thoughts and questions."],
+};
+const REASONS = { basic: "Too basic", topic: "Not my topic", ai: "Sounds like AI", long: "Too long", image: "Bad image", wrong: "Something's wrong in it" };
+const REWORK = { shorter: "Shorter", hook: "Stronger opening", example: "Add an example", simpler: "Simpler", deeper: "Go deeper" };
 
 export function createStudio(ctx) {
-  const { S, LS, esc, toast, getJSON, fmtTime, fmtDate, ago, rerender } = ctx;
-  const X = { data: null, error: null, timer: null, pollStart: 0, types: new Set(), edit: null, edits: LS.get("xedits", {}), shelf: LS.get("xshelf", []), steer: "" };
-  const LIGHT = new Set(["humor", "engagement", "everyday"]);
-  const label = (c) => CATEGORY_INFO[c]?.short || c;
+  const { S, LS, esc, toast, getJSON, fmtTime, fmtDate, rerender } = ctx;
+  const X = {
+    data: null, lib: null, days: {}, error: null, timer: null, edit: null, open: new Set(), all: LS.get("xopenall", false), types: new Set(), steer: "", topic: "", img: LS.get("xaskimg", true),
+    asking: null, busy: {}, step: {}, photo: {}, boxes: {}, limit: 14, edits: loadEdits(), saved: loadSaved(), marks: [],
+  };
+  // Posts edited or saved in the previous version had a different shape.
+  function loadEdits() { const e = LS.get("xedits", {}); return Object.fromEntries(Object.entries(e).filter(([, v]) => v).map(([k, v]) => [k, v.parts ? v : { parts: [v.text, ...(v.thread || [])].filter(Boolean), at: v.at || 0 }])); }
+  function loadSaved() { return LS.get("xshelf", []).map((p) => (p.parts ? p : { id: p.id, type: "take", title: p.topicTitle || p.angle || "Saved post", parts: [p.text, ...(p.thread || [])].filter(Boolean), hooks: [], image: null, sources: (p.sources || []).map((s) => ({ title: s.title, url: s.link, site: s.source })), facts: [], old: 1 })); }
 
   // The pass lives in this tab only: closing the tab, 20 idle minutes or "Lock" ends it. The code itself is never stored.
   const IDLE = 20 * 60000;
   const Pass = {
     get() { try { const p = JSON.parse(sessionStorage.getItem("dc:pass") || "null"); if (p && Date.now() - p.at < IDLE) return p.v; sessionStorage.removeItem("dc:pass"); } catch {} return ""; },
-    set(v) { try { sessionStorage.setItem("dc:pass", JSON.stringify({ v, at: Date.now() })); } catch {} X.pass = v; },
+    set(v) { try { sessionStorage.setItem("dc:pass", JSON.stringify({ v, at: Date.now() })); } catch {} },
     touch() { const v = Pass.get(); if (v) Pass.set(v); },
-    clear() { try { sessionStorage.removeItem("dc:pass"); } catch {} X.pass = ""; },
+    clear() { try { sessionStorage.removeItem("dc:pass"); } catch {} },
   };
   const headers = () => { const p = Pass.get(); return p ? { "x-studio-pass": p } : {}; };
   const inStudio = () => location.hash.split("/")[1] === "x";
-  function lockNow() { stop(); Pass.clear(); X.data = { storage: X.data?.storage, locked: true, ready: true }; X.edit = null; rerender(); }
-  const post = async (body) => {
-    try { return await getJSON("/api/xstudio", 30000, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) }); }
+  const locked = () => { X.data = { storage: X.data?.storage, locked: true, ready: X.data?.ready !== false }; X.lib = null; X.days = {}; X.edit = null; };
+  function lockNow() { stop(); Pass.clear(); locked(); rerender(); }
+  const api = async (body, ms = 30000) => {
+    try { return await getJSON("/api/xstudio", ms, { method: "POST", headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify(body) }); }
     catch (e) { if (/^HTTP 401/.test(e.message)) lockNow(); throw e; }
   };
 
   // ───────────── data ─────────────
-  function todays() {
-    if (X.data?.storage === "none" || !X.data) return (S.edition?.xstudio?.posts || []).map((p) => ({ ...p, batch: 0 }));
-    return (X.data.batches || []).flatMap((b, i) => b.posts.map((p) => ({ ...p, batch: i })));
-  }
-  const datasets = () => X.data?.datasets || S.edition?.xstudio?.datasets || [];
-  const find = (id) => todays().find((p) => p.id === id) || X.shelf.find((p) => p.id === id);
-  const raw = (id) => { for (const b of X.data?.batches || []) { const p = b.posts.find((x) => x.id === id); if (p) return p; } return null; };
-  const tweetsOf = (p) => { const e = X.edits[p.id]; return e ? [e.text, ...(e.thread || [])] : [p.text, ...(p.thread || [])]; };
-
   async function load() {
-    try { X.data = await getJSON("/api/xstudio", 30000, { headers: headers() }); X.error = null; }
-    catch (e) { X.error = e.message; }
-    if (X.data?.writing) startPolling();
+    try {
+      const d = await getJSON(`/api/xstudio${X.lib ? "" : "?lib=1"}`, 30000, { headers: headers() });
+      if (d.lib) { X.lib = d.lib; delete d.lib; }
+      X.data = d; X.error = null;
+    } catch (e) { X.error = e.message; }
+    if (!X.data?.locked && pending()) startPolling();
     return X.data;
   }
+  const pending = () => X.data?.writing || (X.data?.step > 0 && X.data.step < X.data.steps && !X.data.waiting);
   function startPolling() {
     if (X.timer) return;
-    X.pollStart = X.data?.writingSince ? new Date(X.data.writingSince).getTime() : Date.now();
+    const t0 = X.data?.writingSince ? Math.min(Date.now(), new Date(X.data.writingSince).getTime()) : Date.now(); X.since = t0;
     let busy = false, ticks = 0;
     X.timer = setInterval(async () => {
-      const bar = document.getElementById("xWriting");
-      if (bar) bar.querySelector(".xw-t").textContent = clock();
-      if (++ticks % 8 || busy) return;
+      const c = document.querySelector("[data-clock]"); if (c) c.textContent = clock();
+      ticks++;
+      if (busy || ticks % 10 || Date.now() - X.since < 40000) return; // a run never finishes sooner, so don't ask
       busy = true;
       try {
-        const before = todays().length;
-        X.data = await getJSON("/api/xstudio", 30000, { headers: headers() });
-        if (X.data.locked) { lockNow(); return; }
-        if (!X.data.writing) {
-          stop();
-          const n = todays().length - before;
-          toast(n > 0 ? `${n} new drafts are ready` : X.data.lastError ? "No new drafts this time. The reason is on the page." : "Done", 4000);
-          rerender();
-        }
+        const p = await getJSON("/api/xstudio?poll=1", 30000, { headers: headers() });
+        if (p.locked) { lockNow(); return; }
+        const fresh = (p.batches || []).filter((b) => !(X.data.batches || []).includes(b)).length, ended = X.data.writing && !p.writing;
+        if (fresh || ended || p.step !== X.data.step) { const before = (X.data.posts || []).length; stop(); await load(); const n = (X.data.posts || []).length - before; toast(n > 0 ? `${n} new posts are ready` : X.data.lastError ? "No new posts this time. The reason is on the page." : "Done", 4000); soft(); }
+        else if (p.writingSince && new Date(p.writingSince).getTime() !== t0 && p.writing && !X.data.writing) { Object.assign(X.data, p); stop(); startPolling(); soft(); }
       } catch {}
       busy = false;
-      if (Date.now() - X.pollStart > 7 * 60000) { stop(); rerender(); }
+      if (Date.now() - X.since > 8 * 60000) { stop(); soft(); }
     }, 1000);
   }
-  const stop = () => { clearInterval(X.timer); X.timer = null; if (X.data) X.data.writing = false; };
-  const clock = () => { const s = Math.max(0, Math.round((Date.now() - X.pollStart) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-
-  async function refresh(types) {
-    if (X.data?.writing) { toast("Already writing. Give it a minute."); return; }
-    try {
-      const r = await post({ action: "refresh", types: types || [...X.types], steer: X.steer });
-      if (r.status === "started" || r.status === "running") { X.data = { ...X.data, writing: true, writingMode: r.mode, writingSince: r.since || new Date().toISOString(), lastError: null }; startPolling(); rerender(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
-      const msg = { limit: `That's all ${r.limit} refreshes for today. They reset at 5:30 am.`, "too-soon": `Just refreshed. Try again in ${r.wait} min.`, "no-storage": "Refreshing needs storage connected.", "no-ai": "No free AI key is set." }[r.status];
-      toast(msg || "Couldn't start: " + (r.error || r.status), 4500);
-    } catch (e) { toast(/401/.test(e.message) ? "Locked. Enter the code again." : "Couldn't reach the server.", 4000); }
+  const stop = () => { clearInterval(X.timer); X.timer = null; };
+  const clock = () => { const s = Math.max(0, Math.round((Date.now() - (X.since || Date.now())) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+  // Redraw without losing the reader's place or what he was typing.
+  function soft() {
+    if (!inStudio()) { if (document.getElementById("xTeaser")) rerender(); return; }
+    const y = window.scrollY, a = document.activeElement, id = a?.id, sel = id && "selectionStart" in a ? [a.selectionStart, a.selectionEnd] : null;
+    Promise.resolve(rerender()).then(() => { window.scrollTo(0, y); const n = id && document.getElementById(id); if (n) { n.focus({ preventScroll: true }); if (sel) try { n.setSelectionRange(...sel); } catch {} } });
   }
 
-  // ───────────── three picks for today: one timely, one that lasts, one light ─────────────
-  function picks() {
-    const due = X.data?.mix?.due || [];
-    const rank = (p) => { const i = due.indexOf(p.category); return (i < 0 ? 50 : i) + (p.blanks ? 30 : 0) + (p.check ? 3 : 0); };
-    const open = todays().filter((p) => !p.posted && !p.skipped).sort((a, b) => rank(a) - rank(b));
+  const wide = () => matchMedia("(min-width:861px)").matches;
+  const flag = (id) => X.data?.flags?.[id] || {};
+  const todays = () => X.data?.posts || [];
+  const picks = () => (X.data?.picks || []).map((id) => (X.lib || []).find((p) => p.id === id)).filter(Boolean);
+  const find = (id) => todays().find((p) => p.id === id) || (X.lib || []).find((p) => p.id === id) || X.saved.find((p) => p.id === id) || Object.values(X.days).flatMap((d) => d.posts || []).find((p) => p.id === id);
+  const partsOf = (p) => X.edits[p.id]?.parts || p.parts;
+  const hooksOf = (p) => X.edits[p.id]?.hooks || p.hooks || [];
+  const live = (p) => !flag(p.id).posted && !flag(p.id).skipped;
+
+  // Today's feed: his own topics and new batches first, then this morning's posts with a few library ones mixed in.
+  function sections() {
+    const byRun = new Map(); todays().forEach((p) => { const k = p.mode === "morning" ? "morning" : p.batch; if (!byRun.has(k)) byRun.set(k, []); byRun.get(k).push(p); });
     const out = [];
-    const take = (why, f) => { const p = open.find((x) => !out.some((o) => o.p.id === x.id) && f(x)); if (p) out.push({ why, p }); };
-    take("While it's in the news", (p) => p.kind === "timely" && p.category !== "data");
-    take("Works any day", (p) => p.kind === "evergreen" && !LIGHT.has(p.category) && p.category !== "journey");
-    take("Something light", (p) => LIGHT.has(p.category));
+    for (const [k, posts] of byRun) if (k !== "morning") { const r = (X.data.runs || []).find((x) => x.id === k); out.push({ title: r?.mode === "asked" ? `You asked: ${r.steer || ""}` : `${posts.length} more${r?.steer ? `, leaning towards "${r.steer}"` : ""}`, at: r?.at, posts }); }
+    const m = [...(byRun.get("morning") || [])], lib = picks(), mixed = [];
+    // Best written ones first, never two of the same type in a row if it can be helped.
+    m.sort((a, b) => (b.grade || 0) - (a.grade || 0));
+    while (m.length) { const last = mixed.at(-1)?.type, i = Math.max(0, m.findIndex((p) => p.type !== last)); mixed.push(...m.splice(i, 1)); }
+    lib.forEach((p, i) => mixed.splice(Math.min(mixed.length, 1 + i * 5), 0, p));
+    if (mixed.length) out.push({ title: "Today", at: (X.data.runs || []).filter((r) => r.mode === "morning").at(-1)?.at, posts: mixed });
+    return out;
+  }
+  // One while it's fresh, one that lasts, one of a kind he hasn't posted lately.
+  function three() {
+    const due = X.data?.mix?.due || [], all = [...todays(), ...picks()].filter(live), out = [];
+    const take = (why, f, rank) => { const p = all.filter((x) => f(x) && !out.some((o) => o.p.id === x.id || o.p.type === x.type)).sort((a, b) => (rank ? rank(a) - rank(b) : 0) || (b.grade || 12) - (a.grade || 12))[0]; if (p) out.push({ why, p }); };
+    take("While it's in the news", (p) => p.type === "news" || p.today);
+    take("Works any day", (p) => ["breakdown", "concept"].includes(p.type), (p) => (p.lib ? 0 : 1));
+    take("You haven't posted one lately", () => true, (p) => due.indexOf(p.type));
     return out;
   }
   function teaser() {
-    const list = picks();
     if (X.data?.locked) return `<div class="muted small">🔒 Locked. <a href="#/x">Open X Studio and enter the code →</a></div>`;
-    if (!list.length) return `<div class="muted small">${X.data?.writing ? "Today's drafts are being written right now." : "Drafts are written after the morning edition."}</div>`;
-    return `<div class="xt-grid three">${list.map(({ why, p }) => `<a class="xt" href="#/x" data-xgo="${esc(p.id)}"><span class="k">${why} · ${esc(label(p.category))}</span><span class="xt-text">${esc(tweetsOf(p)[0].slice(0, 170))}${tweetsOf(p)[0].length > 170 ? "…" : ""}</span></a>`).join("")}</div>`;
+    const l = three();
+    if (!l.length) return `<div class="muted small">${X.data?.writing ? "Today's posts are being written right now." : "Posts are written after the morning edition."}</div>`;
+    return `<div class="xt-grid three">${l.map(({ why, p }) => mini(why, p)).join("")}</div>`;
   }
+  const mini = (why, p) => { const t = partsOf(p)[0]; return `<a class="xt" href="#/x" data-x="go" data-id="${esc(p.id)}"><span class="k">${why} · ${esc(TYPE[p.type]?.[0] || "")}</span><span class="xt-text">${esc(t.slice(0, 190))}${t.length > 190 ? "…" : ""}</span></a>`; };
 
-  // ───────────── one draft ─────────────
-  function count(t) { return [...String(t || "").replace(/https?:\/\/\S+/g, "x".repeat(23))].reduce((n, ch) => n + (ch.codePointAt(0) > 0x2000 && /\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0); }
-  const counter = (t) => { const n = count(t); return `<span class="xcount ${n > 280 ? "over" : ""}">${n}/280</span>`; };
-  function card(p, { shelf = false } = {}) {
-    if (p.skipped && !shelf) return `<article class="tw gone" id="post-${esc(p.id)}"><span class="small muted">Hidden. You'll see fewer like this.</span><button class="linkbtn" data-xa="unskip" data-id="${esc(p.id)}">Undo</button></article>`;
-    const tw = tweetsOf(p), editing = X.edit === p.id, name = S.prefs.name || "You", handle = S.prefs.handle || "@yourhandle";
-    const f = p.formatId ? formatById(p.formatId) : null;
-    const saved = X.shelf.some((s) => s.id === p.id);
-    const notes = [];
-    if (p.blanks) notes.push("Fill in the [brackets] with what really happened. If you can't, skip it.");
-    if (p.check) notes.push("Written from general knowledge. Check the figure before posting.");
-    if (p.verify?.length) notes.push(`Says "${esc(p.verify[0])}". Keep it only if the source does too.`);
-    return `<article class="tw ${p.posted ? "done" : ""}" id="post-${esc(p.id)}">
-      <div class="tw-h"><span class="tw-av">${esc(name[0].toUpperCase())}</span><span class="tw-who"><b>${esc(name)}</b> <span class="muted">${esc(handle)}</span></span>
-        <span class="tw-tags"><a class="tw-type" href="#/x/${esc(p.category)}">${esc(label(p.category))}</a><span class="tw-kind ${p.kind === "timely" ? "now" : ""}">${p.kind === "timely" ? "Today" : "Any day"}</span></span></div>
-      ${tw.map((t, i) => editing ? `<div class="tw-t"><textarea class="tw-edit" data-xedit="${i}" rows="${Math.max(3, Math.ceil(t.length / 46))}">${esc(t)}</textarea>${counter(t)}</div>`
-        : `<div class="tw-t ${tw.length > 1 ? "multi" : ""}"><div class="xtext">${esc(t)}</div><div class="tw-tf">${tw.length > 1 ? `<span class="xcount">${i + 1} of ${tw.length}</span>` : ""}${counter(t)}${tw.length > 1 ? `<button class="linkbtn" data-xa="copy1" data-i="${i}" data-id="${esc(p.id)}">Copy</button>` : ""}</div></div>`).join("")}
-      ${p.poll ? `<div class="xpoll">${p.poll.options.map((o) => `<div class="xopt">${esc(o)}<span>${o.length}/25</span></div>`).join("")}<div class="small muted">Add these as a poll in the X app.</div></div>` : ""}
-      ${p.graphic ? `<div class="xgraphic"><canvas data-graphic="${esc(p.id)}" width="1600" height="900"></canvas><button class="linkbtn" data-dl="${esc(p.id)}">⬇ Download image</button></div>` : ""}
-      ${notes.map((n) => `<div class="xverify">${n}</div>`).join("")}
-      <div class="tw-acts">${editing
-        ? `<button class="btn" data-xa="saveedit" data-id="${esc(p.id)}">Save</button><button class="btn ghost" data-xa="canceledit" data-id="${esc(p.id)}">Cancel</button>${X.edits[p.id] ? `<button class="linkbtn" data-xa="resetedit" data-id="${esc(p.id)}">Back to original</button>` : ""}`
-        : `<button class="btn" data-xa="copy" data-id="${esc(p.id)}">Copy${tw.length > 1 ? " all" : ""}</button>
-        <a class="btn ghost" target="_blank" rel="noopener" href="https://x.com/intent/post?text=${encodeURIComponent(tw[0])}">Post on X ↗</a>
-        <button class="btn ghost" data-xa="edit" data-id="${esc(p.id)}">Edit</button>
-        ${shelf ? `<button class="btn ghost" data-xa="unsave" data-id="${esc(p.id)}">Remove</button>` : `<button class="btn ghost ${p.posted ? "on" : ""}" data-xa="${p.posted ? "unposted" : "posted"}" data-id="${esc(p.id)}">${p.posted ? "✓ Posted" : "Mark posted"}</button>
-        <button class="btn ghost" data-xa="${saved ? "unsave" : "save"}" data-id="${esc(p.id)}">${saved ? "★ Saved" : "☆ Later"}</button>
-        ${p.posted ? "" : `<button class="linkbtn" data-xa="skip" data-id="${esc(p.id)}">Not my style</button>`}`}`}</div>
-      <details class="tw-more"><summary>Why this could work${p.sources?.length ? " · source" : ""}</summary><div class="small">${esc(p.hook || "")}</div>
-        ${p.sources?.length ? `<div class="small">Based on: ${p.sources.map((s) => `<a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.title)} (${esc(s.source)}) ↗</a>`).join("<br>")}</div>` : p.topicTitle ? `<div class="small muted">Topic: ${esc(p.topicTitle)}</div>` : ""}
-        ${f ? `<div class="small">Format: <a href="#/x/formats" data-fmt="${f.n}">#${f.n} ${esc(f.name)}</a></div>` : ""}</details>
-    </article>`;
+  // ───────────── pictures ─────────────
+  const secs = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+  const long = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60 ? `${s % 60} s` : ""}`.trim() : `${s} s`);
+  function picture(p) {
+    const im = p.image, id = esc(p.id);
+    if (p.clip) {
+      const c = p.clip, url = `https://www.youtube.com/watch?v=${c.v}&t=${c.start}s`;
+      return `<div class="xclip"><a class="xclip-v" href="${url}" target="_blank" rel="noopener"><img src="https://i.ytimg.com/vi/${esc(c.v)}/hqdefault.jpg" alt="" loading="lazy" /><i>▶</i><b>${secs(c.start)} to ${secs(c.end)}</b></a>
+        <div class="xclip-t"><b>Attach this clip</b><div class="xclip-time">${secs(c.start)} <span>to</span> ${secs(c.end)} <em>${long(c.end - c.start)}</em></div>${c.title ? `<div class="small">${esc(c.show)}: ${esc(c.title)}</div>` : ""}<div class="small muted">${esc(c.speaker)}: “${esc(c.quote.slice(0, 170))}${c.quote.length > 170 ? "…" : ""}”</div>
+        <a class="btn ghost" href="${url}" target="_blank" rel="noopener">Open at ${secs(c.start)} ↗</a></div></div>
+        <details class="xd"><summary>How to cut it in two minutes</summary><ol class="small"><li>Open the link. It starts at the right second. Pause and make the video full width.</li><li>Record the screen: <b>Windows</b> Win + Shift + R (Snipping Tool, drag over the video) · <b>Mac</b> Cmd + Shift + 5 (check that sound is recorded) · <b>phone</b> the built-in screen recorder.</li><li>Stop at ${secs(c.end)}. X allows 2 min 20 s on a free account.</li><li>Attach it to part 1 and tag the show, so people can find the full episode.</li></ol></details>`;
+    }
+    if (!im) return "";
+    if (im.k === "chart" || im.k === "sketch") return `<div class="xpic"><canvas data-art="${id}" style="aspect-ratio:1/${artRatio(im).toFixed(4)}"></canvas>${picBar(id)}</div>`;
+    if (im.k === "photo" && im.opts?.length) { const n = (X.photo[p.id] || 0) % im.opts.length, o = im.opts[n]; return `<div class="xpic"><img data-photo="${id}" src="${esc(o.img)}" alt="${esc(o.title)}" loading="lazy" referrerpolicy="no-referrer" /><div class="xpic-c small muted">Photo: ${esc(o.credit)} · <a href="${esc(o.page)}" target="_blank" rel="noopener">original ↗</a>${o.free ? "" : ` · <button class="linkbtn" data-x="credit" data-id="${id}">copy credit</button>`}</div>${picBar(id, im.opts.length > 1)}</div>`; }
+    const hint = (t, l) => `<div class="xhint"><span>📎</span><div><b>Attach:</b> ${t}${l ? ` ${l}` : ""}</div></div>`;
+    if (im.k === "page") return hint(esc(im.t));
+    if (im.k === "shot") return hint(esc(im.t), `<a href="${esc(im.url)}" target="_blank" rel="noopener">Open the page ↗</a>`);
+    if (im.k === "find") return hint(`${esc(im.t)}.`, `<a href="https://www.google.com/search?udm=2&q=${encodeURIComponent(im.q)}" target="_blank" rel="noopener">Search images ↗</a>`);
+    return "";
   }
+  const picBar = (id, next) => `<div class="xpic-b"><button class="linkbtn" data-x="copyimg" data-id="${id}">Copy image</button><button class="linkbtn" data-x="saveimg" data-id="${id}">Download</button>${next ? `<button class="linkbtn" data-x="nextimg" data-id="${id}">Another photo</button>` : ""}<button class="linkbtn" data-x="noimg" data-id="${id}">Post without it</button></div>`;
 
-  // ───────────── the page ─────────────
-  function refreshPanel() {
-    const d = X.data || {}, left = d.refreshesLeft ?? 0, types = Object.keys(CATEGORY_INFO);
-    if (d.writing) return `<section class="card xw" id="xWriting"><span class="spin dark"></span><div><b>${d.writingMode === "morning" ? "Writing today's drafts" : "Writing new drafts"} · <span class="xw-t">${clock()}</span></b><div class="small muted">Each one gets its own topic, then a second pass to take out anything that sounds like a robot. Usually 1-3 minutes. You can keep reading.</div></div></section>`;
-    return `<section class="card xr"><div class="xr-top"><div><h3>Want different posts?</h3><p class="small muted">Pick types, or leave it on surprise and it fills the gaps in what you've posted lately. Nothing you have now gets deleted.</p></div>
-        <button class="btn big" data-xa="refresh" ${left ? "" : "disabled"}>↻ Write 10 new</button></div>
-      <div class="chips"><button class="chip ${X.types.size ? "" : "on"}" data-xtype="">Surprise me</button>${types.map((t) => `<button class="chip ${X.types.has(t) ? "on" : ""}" data-xtype="${t}">${esc(CATEGORY_INFO[t].short)}</button>`).join("")}</div>
-      ${d.private ? `<input class="xr-steer" id="xSteer" maxlength="160" value="${esc(X.steer)}" placeholder="Optional: anything you want it to lean towards, e.g. pricing, cricket, placements" />` : ""}
-      <div class="small muted">Free. Uses your Gemini key's free allowance only. ${left} of ${d.refreshPerDay || 8} left today.</div>
-      ${d.lastError ? `<div class="banner small">Last try didn't work: ${esc(d.lastError)}</div>` : ""}</section>`;
+  // ───────────── one post ─────────────
+  const counter = (t) => { const n = xlen(t); return `<span class="xc ${n > LIMIT ? "over" : ""}">${n}/${LIMIT}</span>`; };
+  const menu = (label, items, cls = "") => `<details class="xm ${cls}"><summary class="btn ghost">${label}</summary><div class="xm-l">${items}</div></details>`;
+  function card(p) {
+    const id = esc(p.id), f = flag(p.id), parts = partsOf(p), editing = X.edit === p.id, name = S.prefs.name || "You", handle = S.prefs.handle || "@yourhandle", n = parts.length;
+    if (f.skipped) return `<article class="xp gone" id="post-${id}"><span class="small muted">Hidden. The next batch will avoid that.</span><button class="linkbtn" data-x="unskip" data-id="${id}">Undo</button></article>`;
+    const open = editing || X.all || X.open.has(p.id) || n < 2, step = (X.step[p.id] || 0) % n, saved = X.saved.some((s) => s.id === p.id), hooks = hooksOf(p), noImg = X.edits[p.id]?.noImg, busy = X.busy[p.id];
+    const notes = [p.check, ...(p.flags?.length ? [`Check this first: ${p.flags.join("; ")}.`] : []), ...parts.map((t, i) => (xlen(t) > LIMIT ? `Part ${i + 1} is ${xlen(t) - LIMIT} characters too long for a free account.` : "")).filter(Boolean)].filter(Boolean);
+    const body = (t, i) => editing ? `<div class="xp-part"><textarea class="xp-edit" id="ed-${id}-${i}" data-part="${i}" rows="${Math.max(3, Math.ceil(t.length / 52) + (t.match(/\n/g) || []).length)}">${esc(t)}</textarea>${counter(t)}</div>`
+      : `<div class="xp-part ${i ? "next" : ""}"><div class="xtext">${esc(t)}</div>${n > 1 && open ? `<div class="xp-pf">${i + 1} of ${n} ${counter(t)}<button class="linkbtn" data-x="copy1" data-i="${i}" data-id="${id}">copy</button></div>` : ""}</div>`;
+    const src = (p.sources || []).filter((s) => s.url), facts = p.facts || [];
+    return `<article class="xp ${f.posted ? "done" : ""} ${busy ? "busy" : ""}" id="post-${id}">
+      <span class="xp-av">${esc(name[0].toUpperCase())}</span>
+      <div class="xp-m"><div class="xp-h"><b>${esc(name)}</b><span class="muted">${esc(handle)}</span><a class="xp-k k-${esc(p.type)}" href="#/x/${esc(p.type)}">${esc(TYPE[p.type]?.[0] || "Post")}</a>${p.today ? `<span class="xp-k now">Today's news</span>` : ""}${p.lib ? `<span class="xp-k lib" title="Written and fact-checked by hand">Library</span>` : ""}</div>
+        ${body(parts[0], 0)}
+        ${noImg ? "" : picture(p)}
+        ${open ? parts.slice(1).map((t, i) => body(t, i + 1)).join("") : `<button class="xp-open" data-x="open" data-id="${id}">Show ${n === 2 ? "part 2" : `parts 2 to ${n}`}</button>`}
+        ${notes.map((t) => `<div class="xnote">${esc(t)}</div>`).join("")}
+        ${busy ? `<div class="xnote info"><span class="spin dark"></span> ${esc(busy)}</div>` : ""}
+        <div class="xp-a">${editing ? `<button class="btn" data-x="saveedit" data-id="${id}">Save</button><button class="btn ghost" data-x="canceledit" data-id="${id}">Cancel</button><button class="linkbtn" data-x="addpart" data-id="${id}">+ add a part</button>`
+          : `<button class="btn" data-x="copy" data-id="${id}">${n > 1 ? `Copy part ${step + 1}` : "Copy"}</button><a class="btn ghost" target="_blank" rel="noopener" href="https://x.com/intent/post?text=${encodeURIComponent(parts[0])}">Open in X ↗</a>
+          <button class="btn ghost ${f.posted ? "on" : ""}" data-x="${f.posted ? "unposted" : "posted"}" data-id="${id}">${f.posted ? "✓ Posted" : "Mark posted"}</button>
+          ${menu("Change it", `${Object.entries(REWORK).map(([k, l]) => `<button data-x="rework" data-how="${k}" data-id="${id}">${l}</button>`).join("")}<button data-x="edit" data-id="${id}">Edit it myself</button>${X.edits[p.id] ? `<button data-x="resetedit" data-id="${id}">Back to the original</button>` : ""}`)}
+          <button class="btn ghost" data-x="${saved ? "unsave" : "save"}" data-id="${id}" title="Keep it for another day">${saved ? "★ Saved" : "☆ Save"}</button>
+          ${f.posted ? "" : menu("Not for me", Object.entries(REASONS).map(([k, l]) => `<button data-x="skip" data-why="${k}" data-id="${id}">${l}</button>`).join(""), "right")}`}</div>
+        ${editing ? "" : `${hooks.length ? `<details class="xd"><summary>Other openings</summary>${hooks.map((h, i) => `<div class="xhook"><span>${esc(h)}</span><button class="linkbtn" data-x="hook" data-i="${i}" data-id="${id}">use this</button></div>`).join("")}</details>` : ""}
+        ${src.length || facts.length || p.note ? `<details class="xd"><summary>Read before you post${src.length ? ` · ${src.length} source${src.length > 1 ? "s" : ""}` : ""}</summary>${src.map((s) => `<div class="small"><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)} ↗</a> <span class="muted">${esc(s.site || "")}</span></div>`).join("")}${p.note ? `<div class="small xnote-in">${esc(p.note)}</div>` : ""}${facts.length ? `<ul class="small xfacts">${facts.map((x) => `<li>${esc(x.replace(/^\[\d+\]\s*/, ""))}</li>`).join("")}</ul>` : ""}</details>` : ""}`}
+      </div></article>`;
   }
-  function mixPanel() {
+  const feed = (list) => list.map(card).join("");
+
+  // ───────────── side boxes ─────────────
+  function askBox() {
+    const d = X.data, a = X.asking;
+    return `<details class="card xask" ${wide() || a || X.topic || X.boxes.ask ? "open" : ""} data-box="ask"><summary>✍️ Write about this</summary>
+      <textarea id="xTopic" rows="4" maxlength="900" placeholder="Anything on your mind, or paste an article or YouTube link. For example: why do banks open branches near each other?" ${a ? "disabled" : ""}>${esc(X.topic)}</textarea>
+      <label class="xck"><input type="checkbox" id="xAskImg" ${X.img ? "checked" : ""} ${a ? "disabled" : ""} /> Find an image for it</label>
+      <button class="btn big" data-x="ask" ${a || !d.asksLeft ? "disabled" : ""}>${a ? `<span class="spin"></span> <span data-ask>${askStage()}</span>` : "Write it"}</button>
+      <div class="small muted">${a ? "Two versions, a short one and a fuller one. Usually about a minute. You can keep reading." : `It reads up first, then gives you two versions with sources. ${d.asksLeft} of ${d.asksPerDay} left today.`}</div></details>`;
+  }
+  const askStage = () => { const s = Math.round((Date.now() - X.asking) / 1000); return `${s < 14 ? "Reading up on it" : s < 50 ? "Writing two versions" : "Checking the facts"} · ${s}s`; };
+  function moreBox() {
+    const d = X.data, left = d.refreshesLeft ?? 0;
+    if (d.writing) return `<section class="card xmore"><h3><span class="spin dark"></span> Writing ${d.writingMode === "morning" ? "today's posts" : "more posts"} · <span data-clock>${clock()}</span></h3><p class="small muted">It researches each topic, writes, then a second reader throws out the weak ones. Usually 2 to 4 minutes${d.writingMode === "morning" ? `, run ${Math.min((d.step || 0) + 1, d.steps)} of ${d.steps}` : ""}. New posts appear by themselves.</p></section>`;
+    return `<details class="card xmore" ${wide() || X.types.size || X.steer || X.boxes.more ? "open" : ""} data-box="more"><summary>↻ Want more?</summary><div class="chips">${Object.entries(TYPE).map(([k, [l]]) => `<button class="chip ${X.types.has(k) ? "on" : ""}" data-x="type" data-t="${k}">${l}</button>`).join("")}</div>
+      ${d.private ? `<input id="xSteer" maxlength="160" value="${esc(X.steer)}" placeholder="Optional: lean towards, e.g. pricing" />` : ""}
+      <button class="btn big" data-x="refresh" ${left && !d.waiting ? "" : "disabled"}>↻ Write 12 more</button>
+      <div class="small muted">${X.types.size ? "Only the types you picked." : "Pick types, or leave it and it fills the gaps in what you've posted."} ${left} of ${d.refreshPerDay} left today.${d.waiting ? "" : d.step > 0 && d.step < d.steps ? " More of today's posts are still on their way." : ""}</div>
+      ${d.waiting ? `<div class="xnote">The free AI allowance is used up for now. It resets at 1:30 pm${d.step < d.steps ? ", and the rest of today's posts are written then" : ""}. The library and everything already here still work.</div>` : ""}
+      ${d.lastError ? `<div class="xnote">Last try didn't work: ${esc(d.lastError)}</div>` : ""}</details>`;
+  }
+  function mixBox() {
     const m = X.data?.mix; if (!m) return "";
-    const max = Math.max(3, ...Object.values(m.rows).map((r) => r.posted));
-    const due = m.due.filter((c) => c !== "journey" && !m.rows[c]?.posted).slice(0, 3);
-    return `<section class="card xmix"><div class="card-h"><h3>What you've posted</h3><span class="meta">last 14 days · ${m.total}</span></div>
-      ${Object.keys(CATEGORY_INFO).map((c) => { const r = m.rows[c] || { posted: 0 }; return `<a class="mixrow" href="#/x/${c}"><span>${esc(label(c))}</span><i><b style="width:${(r.posted / max) * 100}%"></b></i><em>${r.posted}</em></a>`; }).join("")}
-      ${m.total && due.length ? `<div class="small" style="margin-top:10px">Missing lately: <b>${due.map((c) => esc(label(c))).join(", ")}</b></div><button class="btn ghost" data-xa="filldue" data-types="${due.join(",")}">Write some of these</button>` : `<div class="small muted" style="margin-top:10px">Tap <b>Mark posted</b> after you post. It remembers the topic, won't bring it back for four months, and balances the next batch.</div>`}</section>`;
+    const max = Math.max(3, ...Object.values(m.rows).map((r) => r.posted)), due = m.due.filter((c) => !m.rows[c]?.posted).slice(0, 3);
+    return `<section class="card xmix"><div class="card-h"><h3>What you've posted</h3><span class="meta">14 days · ${m.total}</span></div>
+      ${Object.entries(TYPE).map(([c, [l]]) => { const r = m.rows[c] || { posted: 0 }; return `<a class="mixrow" href="#/x/${c}"><span>${l}</span><i><b style="width:${(r.posted / max) * 100}%"></b></i><em>${r.posted}</em></a>`; }).join("")}
+      ${m.total && due.length ? `<div class="small" style="margin-top:10px">Missing lately: <b>${due.map((c) => TYPE[c][0]).join(", ")}</b></div><button class="btn ghost" data-x="filldue" data-types="${due.join(",")}">Write some of these</button>` : `<div class="small muted" style="margin-top:10px">Tap <b>Mark posted</b> after posting. That topic won't come back for five months, and the next batch fills the gaps.</div>`}</section>`;
   }
-  // Placeholder cards only. The real drafts aren't on this page until the code is accepted.
+  const voiceBox = () => (X.data?.private ? `<section class="card"><details><summary class="xs-sum">Teach it your voice</summary><p class="small muted">Paste a few posts or messages you wrote, or rules like "never use the word moat". Private, used in every batch.</p><textarea id="xVoice" rows="7" maxlength="3000">${esc(X.data.voice || "")}</textarea><button class="btn" data-x="voice">Save</button></details></section>` : "");
+
+  // ───────────── the lock ─────────────
+  // Placeholder cards only. The real posts aren't on this page until the code is accepted.
   function lockScreen() {
     const bar = (w) => `<i style="width:${w}%"></i>`;
     const fake = (l) => `<div class="lk-card"><div class="lk-h"><b></b><span>${bar(38)}</span></div>${l.map(bar).join("")}<div class="lk-b"><u></u><u></u><u></u></div></div>`;
@@ -174,96 +233,191 @@ export function createStudio(ctx) {
     X.trying = false; i.disabled = false; i.value = ""; msg.textContent = text; paintPin(); i.focus();
     const box = document.querySelector(".lk-box"); box?.classList.add("shake"); setTimeout(() => box?.classList.remove("shake"), 450);
   }
-  function view(cat) {
-    if (!X.data && !X.error) { return `<div class="loading">Opening X Studio…</div>`; }
-    if (X.data?.private && !Pass.get()) { stop(); X.data = { storage: X.data.storage, locked: true, ready: true }; }
-    if (X.data?.locked) { setTimeout(() => { document.getElementById("pinInput")?.focus({ preventScroll: true }); paintPin(); }, 30); return lockScreen(); }
-    if (cat === "formats") return viewFormats();
-    const all = todays(), cats = Object.keys(CATEGORY_INFO);
-    const F = { all: [`All (${all.filter((p) => !p.posted && !p.skipped).length})`, (p) => !p.posted], now: ["Today's news", (p) => p.kind === "timely" && !p.posted], any: ["Works any day", (p) => p.kind === "evergreen" && !LIGHT.has(p.category) && !p.posted], light: ["Light", (p) => LIGHT.has(p.category) && !p.posted], later: [`Saved (${X.shelf.length})`, null], posted: [`Posted (${all.filter((p) => p.posted).length})`, (p) => p.posted] };
-    const key = F[cat] ? cat : cats.includes(cat) ? cat : "all";
-    const list = key === "later" ? X.shelf : all.filter(F[key] ? F[key][1] : (p) => p.category === key);
-    const pk = key === "all" ? picks() : [];
-    const batches = [...new Set(list.map((p) => p.batch))];
-    const feed = !list.length ? `<div class="empty">${key === "later" ? "Nothing saved. Tap <b>☆ Later</b> on a draft to keep it here for another day." : key === "posted" ? "Nothing marked as posted today." : X.data?.writing ? "<b>Today's drafts are on their way.</b>" : X.error && !X.data ? `Couldn't load drafts (${esc(X.error)}).` : all.length ? "Nothing of this type in today's drafts. Pick it above and tap <b>Write 10 new</b>." : "<b>No drafts yet today.</b><br>They're written after the morning edition, around 6 to 6:30 am."}</div>`
-      : key === "later" ? `<div class="twfeed">${list.map((p) => card(p, { shelf: true })).join("")}</div>`
-      : batches.map((b) => `${batches.length > 1 || b > 0 ? `<div class="batch-h">${b === 0 ? "Newest" : "Earlier today"}${X.data?.batches?.[b] ? ` · ${fmtTime(X.data.batches[b].at)}` : ""}</div>` : ""}<div class="twfeed">${list.filter((p) => p.batch === b).map((p) => card(p)).join("")}</div>`).join("");
-    return `<div class="xhead"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Rough drafts to react to, each on a different topic. Change a few words so it's yours, then post. ${X.data?.batches?.[0] ? `Last written ${fmtTime(X.data.batches[0].at)}.` : ""}</p></div>${X.data?.private ? `<button class="btn ghost" data-xa="lock">🔒 Lock</button>` : ""}</div>
-      ${X.data?.writing ? refreshPanel() : ""}
-      ${pk.length ? `<section class="card xpicks"><div class="card-h"><h3>If you only post three today</h3><span class="meta">chosen from what you haven't covered lately</span></div><div class="xt-grid three">${pk.map(({ why, p }) => `<a class="xt" href="#post-${esc(p.id)}" data-xgo="${esc(p.id)}"><span class="k">${why} · ${esc(label(p.category))}</span><span class="xt-text">${esc(tweetsOf(p)[0].slice(0, 200))}${tweetsOf(p)[0].length > 200 ? "…" : ""}</span></a>`).join("")}</div></section>` : ""}
-      ${X.data && X.data.storage !== "none" && !X.data.writing ? refreshPanel() : ""}
-      <div class="chips">${Object.entries(F).map(([k, [l]]) => `<a class="chip ${key === k ? "on" : ""}" href="#/x${k === "all" ? "" : "/" + k}">${l}</a>`).join("")}<select class="chip" id="xTypeSel" aria-label="Filter by type"><option value="">By type…</option>${cats.map((c) => { const n = all.filter((p) => p.category === c).length; return `<option value="${c}" ${key === c ? "selected" : ""}>${esc(CATEGORY_INFO[c].short)} (${n})</option>`; }).join("")}</select><a class="chip lib" href="#/x/formats">Format library (42)</a></div>
-      ${CATEGORY_INFO[key] ? `<div class="banner info small"><b>${esc(CATEGORY_INFO[key].label)}.</b> ${esc(CATEGORY_INFO[key].tip)}</div>` : ""}
-      <div class="xlayout"><div class="xmain">${feed}</div><aside class="xside">${mixPanel()}
-        ${X.data?.private ? `<section class="card"><details><summary class="pb-sum">Teach it your voice</summary><p class="small muted">Paste 3-5 posts or messages you've actually written, and anything true it may mention. Kept private, used in every batch.</p><textarea id="xVoice" rows="8" maxlength="3000">${esc(X.data.voice || "")}</textarea><button class="btn" data-xa="voice">Save</button></details></section>` : ""}
-        <section class="card small"><b>One rule.</b> No investment advice, ever: nothing about buying, selling or where a price is going. Drafts that drift there are thrown away before you see them.</section></aside></div>
-      <section class="card"><details><summary class="pb-sum">How good finance accounts write, hooks and a checklist</summary>
-        <div class="pb-grid">${PLAYBOOK.map((c) => `<div class="pb"><h4>${esc(c.name)}</h4><div class="small muted">${esc(c.lane)}</div><ul>${c.moves.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><div class="small"><b>Borrow:</b> ${esc(c.borrow)}</div></div>`).join("")}</div>
-        <h4 style="margin:18px 0 8px">Hook library</h4><div class="hooks">${HOOKS.map((h) => `<div class="hook"><b>${esc(h.name)}</b><div class="small">${esc(h.how)}</div><div class="small muted">e.g. ${esc(h.example)}</div></div>`).join("")}</div>
-        <h4 style="margin:18px 0 8px">Before you post</h4><ul class="checklist">${CHECKLIST.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details></section>`;
+
+  // ───────────── the page ─────────────
+  function view(sub, arg) {
+    if (!X.data && !X.error) return `<div class="loading">Opening X Studio…</div>`;
+    if (!X.data) return `<div class="empty">Couldn't load X Studio (${esc(X.error)}). <button class="btn ghost" data-x="reload">Try again</button></div>`;
+    if (X.data.storage === "none") return `<div class="empty">X Studio needs storage connected. See <a href="#/status">Sources & status</a>.</div>`;
+    if (X.data.private && !Pass.get()) { stop(); locked(); }
+    if (X.data.locked) { setTimeout(() => { document.getElementById("pinInput")?.focus({ preventScroll: true }); paintPin(); }, 30); return lockScreen(); }
+    if (sub === "formats") return viewFormats();
+    const tab = ["library", "saved", "posted", "day"].includes(sub) ? sub : TYPE[sub] ? sub : "today", lib = X.lib || [], all = [...todays(), ...picks()], n = (l) => l.filter(live).length;
+    const count = (t) => n(all.filter((p) => p.type === t)) + n(lib.filter((p) => p.type === t && !(X.data.picks || []).includes(p.id)));
+    const link = (k, l, c) => `<a class="${tab === k ? "on" : ""}" href="#/x${k === "today" ? "" : "/" + k}">${l}${c === undefined ? "" : `<em>${c}</em>`}</a>`;
+    const nav = `<nav class="xs-nav"><div>${link("today", "Today", n(all))}${link("library", "Library", n(lib))}${link("saved", "Saved", X.saved.length)}${link("posted", "Posted", Object.values(X.data.flags || {}).filter((f) => f.posted).length)}${X.data.days?.length ? link("day", "Earlier days") : ""}</div><div class="xs-types">${Object.entries(TYPE).map(([k, [l]]) => link(k, l, count(k))).join("")}</div></nav>`;
+    let main = "", more = false;
+    const paged = (list) => { more = list.length > X.limit; return feed(list.slice(0, X.limit)); };
+    if (tab === "today") {
+      const t = three(), sec = sections(); let room = X.limit;
+      main = (t.length === 3 ? `<section class="card xpicks"><div class="card-h"><h3>If you only post three today</h3></div><div class="xt-grid three">${t.map(({ why, p }) => mini(why, p)).join("")}</div></section>` : "")
+        + sec.map((s) => { const l = s.posts.slice(0, Math.max(0, room)); if (s.posts.length > room) more = true; room -= s.posts.length; return l.length ? `<div class="batch-h">${esc(s.title)}${s.at ? `<span>${fmtTime(s.at)}</span>` : ""}</div>${feed(l)}` : ""; }).join("")
+        + (sec.length ? "" : `<div class="empty">${X.data.writing ? "<b>Today's posts are being written.</b><br>The first ones appear in about 3 minutes." : "<b>Nothing written yet today.</b><br>Posts are written after the morning edition, around 6 am. The library has finished ones."}</div>`);
+    } else if (tab === "library") main = `<p class="xs-intro">${lib.length} finished posts, fact-checked one by one. A few go into Today each morning.</p>` + (lib.length ? paged([...lib].sort((a, b) => (live(b) ? 1 : 0) - (live(a) ? 1 : 0))) : `<div class="empty">The library couldn't be opened. SHELF_KEY may be missing in Vercel.</div>`);
+    else if (tab === "saved") main = X.saved.length ? paged(X.saved) : `<div class="empty">Nothing saved. Tap <b>☆ Save</b> on a post to keep it for another day.</div>`;
+    else if (tab === "posted") main = postedList();
+    else if (tab === "day") {
+      const days = X.data.days || [], day = days.includes(arg) ? arg : days[0], d = X.days[day];
+      if (day && !d) { X.days[day] = { wait: 1 }; getJSON(`/api/xstudio?day=${day}`, 30000, { headers: headers() }).then((r) => { X.days[day] = r; soft(); }).catch(() => { X.days[day] = { posts: [] }; soft(); }); }
+      main = `<div class="chips">${days.map((x) => `<a class="chip ${x === day ? "on" : ""}" href="#/x/day/${x}">${fmtDate(x, { weekday: "short", year: undefined, month: "short" })}</a>`).join("")}</div>` + (!d || d.wait ? `<div class="loading">Loading…</div>` : d.posts?.length ? paged(d.posts) : `<div class="empty">Nothing saved from that day.</div>`);
+    } else {
+      const seen = new Set(), l = [...all, ...lib].filter((p) => p.type === tab && !seen.has(p.id) && seen.add(p.id));
+      main = `<p class="xs-intro"><b>${TYPE[tab][0]}.</b> ${TYPE[tab][1]}</p>` + (l.length ? paged(l.sort((a, b) => (live(b) ? 1 : 0) - (live(a) ? 1 : 0))) : `<div class="empty">None right now. Pick this type under <b>Want more?</b> and write 12 more.</div>`);
+    }
+    return `<div class="xs-top"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Finished posts. Copy, attach the picture, post.</p></div><div class="xs-top-b"><button class="btn ghost" data-x="all">${X.all ? "Close threads" : "Open threads"}</button>${X.data.private ? `<button class="btn ghost" data-x="lock">🔒 Lock</button>` : ""}</div></div>
+      <div class="xs">${nav}<div class="xs-feed">${main}${more ? `<button class="btn ghost xs-more" data-x="showmore">Show more</button>` : ""}</div><div class="xs-right"><div class="xs-do">${askBox()}${moreBox()}</div><aside class="xs-side">${mixBox()}${voiceBox()}
+        <section class="card small"><b>Always true here.</b> No investment advice, no invented events, and every figure comes from the sources under the post. They're written with AI, so read the source before you post.<br><br><a href="#/x/formats">Format library</a></section></aside></div></div>`;
+  }
+  function postedList() {
+    const f = Object.entries(X.data.flags || {}).filter(([, v]) => v.posted).sort((a, b) => (b[1].pd || "").localeCompare(a[1].pd || ""));
+    if (!f.length) return `<div class="empty">Nothing marked as posted yet. Tap <b>Mark posted</b> after you post something.</div>`;
+    return `<section class="card"><table class="tbl"><tbody>${f.slice(0, 80).map(([id, v]) => { const p = find(id); return `<tr><td>${esc(p?.title || v.t || "Older post")}<div class="small muted">${esc(TYPE[p?.type || v.k]?.[0] || "")}</div></td><td class="small muted">${v.pd ? fmtDate(v.pd, { weekday: undefined, year: undefined, month: "short" }) : ""}</td><td>${p ? `<button class="linkbtn" data-x="go" data-id="${esc(id)}">see it</button> ` : ""}<button class="linkbtn" data-x="unposted" data-id="${esc(id)}">undo</button></td></tr>`; }).join("")}</tbody></table></section>`;
   }
   function viewFormats() {
-    const posts = todays(), filt = viewFormats.filter || "all";
-    const tags = { use: "✓ Use as is", adapt: "⚠ Adapt", avoid: "✗ Study only" };
-    return `<div class="grid g-2-1" style="align-items:end"><div><h2 class="section-title">Format library · 42 formats</h2><p class="section-sub">Post formats that travel well on X, adapted for a business and MBA account. About half of the daily drafts borrow one; the rest are plain posts.</p></div><div style="text-align:right"><a class="more" href="#/x">← Back to drafts</a></div></div>
-      <div class="chips">${[["all", `All (${FORMATS.length})`], ["use", "✓ Use"], ["adapt", "⚠ Adapt"], ["avoid", "✗ Study only"]].map(([k, l]) => `<button class="chip ${filt === k ? "on" : ""}" data-fmtfilter="${k}">${l}</button>`).join("")}</div>
-      <div class="fmt-grid">${FORMATS.filter((f) => filt === "all" || f.use === filt).map((f) => { const uses = posts.filter((p) => p.formatId === f.n); return `<article class="fmt ${f.use}" id="fmt-${f.n}"><div class="fmt-h"><span class="fmt-n">#${f.n}</span><span class="fmt-tag ${f.use}">${tags[f.use]}</span></div>
-        <h4>${esc(f.name)}</h4><p><b>Why it works:</b> ${esc(f.why)}</p><p><b>How to use it here:</b> ${esc(f.how)}</p><div class="fmt-ex">${esc(f.example)}</div>
-        <div class="fmt-f"><span class="small muted">${f.cats.map((c) => label(c)).join(" · ")}</span>${uses.length ? `<a class="more" href="#/x/${uses[0].category}">${uses.length} today →</a>` : ""}</div></article>`; }).join("")}</div>`;
+    const filt = viewFormats.filter || "all", tags = { use: "✓ Use as is", adapt: "⚠ Adapt", avoid: "✗ Study only" };
+    return `<div class="xs-top"><div><h2 class="section-title">Format library</h2><p class="section-sub">42 post formats that travel well on X, how strong finance accounts write, and a checklist.</p></div><a class="more" href="#/x">← Back to posts</a></div>
+      <div class="chips">${[["all", `All (${FORMATS.length})`], ["use", "✓ Use"], ["adapt", "⚠ Adapt"], ["avoid", "✗ Study only"]].map(([k, l]) => `<button class="chip ${filt === k ? "on" : ""}" data-x="fmt" data-f="${k}">${l}</button>`).join("")}</div>
+      <div class="fmt-grid">${FORMATS.filter((f) => filt === "all" || f.use === filt).map((f) => `<article class="fmt ${f.use}" id="fmt-${f.n}"><div class="fmt-h"><span class="fmt-n">#${f.n}</span><span class="fmt-tag ${f.use}">${tags[f.use]}</span></div><h4>${esc(f.name)}</h4><p><b>Why it works:</b> ${esc(f.why)}</p><p><b>How to use it here:</b> ${esc(f.how)}</p><div class="fmt-ex">${esc(f.example)}</div><div class="fmt-f"><span class="small muted">${f.cats.map((c) => CATEGORY_INFO[c]?.short || c).join(" · ")}</span></div></article>`).join("")}</div>
+      <section class="card"><div class="pb-grid">${PLAYBOOK.map((c) => `<div class="pb"><h4>${esc(c.name)}</h4><div class="small muted">${esc(c.lane)}</div><ul>${c.moves.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><div class="small"><b>Borrow:</b> ${esc(c.borrow)}</div></div>`).join("")}</div>
+        <h4 style="margin:18px 0 8px">Hook library</h4><div class="hooks">${HOOKS.map((h) => `<div class="hook"><b>${esc(h.name)}</b><div class="small">${esc(h.how)}</div><div class="small muted">e.g. ${esc(h.example)}</div></div>`).join("")}</div>
+        <h4 style="margin:18px 0 8px">Before you post</h4><ul class="checklist">${CHECKLIST.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></section>`;
   }
 
   // ───────────── actions ─────────────
-  const keepShelf = () => LS.set("xshelf", X.shelf.slice(0, 60));
-  async function send(action, id) {
-    const p = raw(id);
-    if (p) { if (action === "posted" || action === "unposted") p.posted = action === "posted"; else p.skipped = action === "skip"; }
-    const y = window.scrollY; rerender().then(() => window.scrollTo(0, y));
-    // one at a time, so two quick taps can't overwrite each other on the server
-    X.queue = (X.queue || Promise.resolve()).catch(() => {}).then(() => post({ action, id }));
-    try { const r = await X.queue; if (r.status !== "ok") throw new Error(r.status); X.data.mix = r.mix; const el = document.querySelector(".xmix"); if (el) el.outerHTML = mixPanel(); }
-    catch { toast("Couldn't save that. Try again in a moment."); if (p) { if (/posted/.test(action)) p.posted = action !== "posted"; else p.skipped = action !== "skip"; rerender(); } }
+  const clip = (t, msg) => (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => toast(msg || "Copied", 2200)).catch(() => toast("Couldn't copy. Select the text and copy it by hand."));
+  const swapCard = (id) => { const el = document.getElementById("post-" + id), p = find(id); if (!el || !p) return soft(); el.outerHTML = card(p); paint(); };
+  function keepEdit(id, v) { X.edits[id] = { ...X.edits[id], ...v, at: Date.now() }; X.edits = Object.fromEntries(Object.entries(X.edits).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 120)); LS.set("xedits", X.edits); }
+  // Marks are sent together a moment later, which also saves on the free storage allowance.
+  function mark(id, action, why) {
+    const p = find(id), f = (X.data.flags[id] = { ...(X.data.flags[id] || {}) }), m = X.data.mix?.rows?.[p?.type || f.k];
+    if (action === "posted") { if (!f.posted && m) { m.posted++; X.data.mix.total++; } f.posted = 1; delete f.skipped; } else if (action === "unposted") { if (f.posted && m && m.posted) { m.posted--; X.data.mix.total--; } delete f.posted; } else if (action === "skip") f.skipped = 1; else delete f.skipped;
+    X.marks = X.marks.filter((x) => x.id !== id); X.marks.push({ id, action, ...(why ? { why } : {}), ...(p ? { title: p.title, type: p.type, topic: p.topic } : {}) });
+    clearTimeout(X.markT); X.markT = setTimeout(sendMarks, 2500);
+    swapCard(id); const b = document.querySelector(".xmix"); if (b) b.outerHTML = mixBox();
   }
-  const clip = (t, msg) => (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => toast(msg || "Copied", 1800)).catch(() => toast("Couldn't copy. Select the text and copy it by hand."));
-  function onClick(t) {
-    if (t.dataset.xtype !== undefined) { const v = t.dataset.xtype; if (!v) X.types.clear(); else X.types.has(v) ? X.types.delete(v) : X.types.add(v); X.steer = document.getElementById("xSteer")?.value ?? X.steer; const y = window.scrollY; rerender().then(() => window.scrollTo(0, y)); return true; }
-    if (t.dataset.xgo) { const id = t.dataset.xgo; const go = () => { const el = document.getElementById("post-" + id); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); } }; if (location.hash === "#/x") go(); else { location.hash = "#/x"; setTimeout(go, 350); } return true; }
-    if (t.dataset.fmtfilter) { viewFormats.filter = t.dataset.fmtfilter; rerender(); return true; }
-    if (t.dataset.fmt) { viewFormats.filter = "all"; const n = t.dataset.fmt; location.hash = "#/x/formats"; setTimeout(() => { const el = document.getElementById("fmt-" + n); el?.scrollIntoView({ block: "center" }); el?.classList.add("flash"); setTimeout(() => el?.classList.remove("flash"), 1600); }, 300); return true; }
-    const a = t.dataset.xa, id = t.dataset.id; if (!a) return false;
-    const p = id && find(id), still = () => { const y = window.scrollY; rerender().then(() => window.scrollTo(0, y)); };
-    if (a === "lock") { lockNow(); return true; }
-    if (a === "refresh") { X.steer = document.getElementById("xSteer")?.value || ""; refresh(); }
+  async function sendMarks() {
+    const marks = X.marks; if (!marks.length) return; X.marks = []; clearTimeout(X.markT);
+    try { const r = await api({ action: "marks", marks }); if (r.status !== "ok") throw new Error(r.status); if (!X.marks.length) { X.data.mix = r.mix; const b = document.querySelector(".xmix"); if (b) b.outerHTML = mixBox(); } }
+    catch { if (!X.data?.locked) { X.marks = [...marks.filter((m) => !X.marks.some((n) => n.id === m.id)), ...X.marks]; toast("Couldn't save that yet. Trying again."); X.markT = setTimeout(sendMarks, 15000); } }
+  }
+  addEventListener("pagehide", () => { if (X.marks.length && Pass.get()) { fetch("/api/xstudio", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify({ action: "marks", marks: X.marks }) }).catch(() => {}); X.marks = []; } });
+
+  async function refresh(types) {
+    if (X.data?.writing) { toast("Already writing. Give it a minute."); return; }
+    try {
+      const r = await api({ action: "refresh", types: types || [...X.types], steer: X.steer });
+      if (r.status === "started" || r.status === "running") { X.data = { ...X.data, writing: true, writingMode: r.mode, writingSince: r.since || new Date().toISOString(), lastError: null }; stop(); startPolling(); X.since = Date.now(); soft(); return; }
+      toast({ limit: `That's all ${r.limit} for today. They reset at 5:30 am.`, "too-soon": "Just finished one. Try again in a minute.", "no-storage": "This needs storage connected.", "no-ai": "No free AI key is set.", waiting: "The free AI allowance is used up. It resets at 1:30 pm." }[r.status] || "Couldn't start: " + (r.error || r.status), 4500);
+    } catch (e) { toast(/401/.test(e.message) ? "Locked. Enter the code again." : "Couldn't reach the server.", 4000); }
+  }
+  async function ask() {
+    const t = document.getElementById("xTopic")?.value.trim() || ""; X.topic = t;
+    if (t.length < 4) { toast("Type a topic first."); document.getElementById("xTopic")?.focus(); return; }
+    X.asking = Date.now(); soft();
+    const tick = setInterval(() => { const e = document.querySelector("[data-ask]"); if (e) e.textContent = askStage(); }, 1000);
+    try {
+      const r = await api({ action: "ask", topic: t, image: X.img }, 230000);
+      if (r.status === "ok") {
+        const b = r.batch; X.data.posts = [...b.posts.map((p) => ({ ...p, at: b.at, mode: b.mode, batch: b.id })), ...X.data.posts]; X.data.runs = [{ id: b.id, at: b.at, mode: b.mode, n: b.posts.length, steer: b.steer }, ...(X.data.runs || [])]; X.data.batches = [b.id, ...(X.data.batches || [])]; X.data.asksLeft = Math.max(0, X.data.asksLeft - 1);
+        X.topic = ""; b.posts.forEach((p) => X.open.add(p.id)); toast("Written. It's at the top of Today.", 3500); X.asking = null;
+        if (location.hash !== "#/x") location.hash = "#/x"; else await rerender(); setTimeout(() => goTo(b.posts[0].id), 250);
+      } else toast({ limit: `That's all ${r.limit} for today. They reset at 5:30 am.`, empty: "Type a topic first.", "no-ai": "No free AI key is set." }[r.status] || r.error || "That didn't work. Try again.", 6000);
+    } catch (e) { if (!X.data?.locked) toast(/timed? ?out|abort/i.test(e.message) ? "It's taking long. It may still finish: reload in a minute." : "Couldn't reach the server. Try again.", 5000); }
+    clearInterval(tick); if (X.asking) { X.asking = null; soft(); }
+  }
+  async function rework(id, how) {
+    const p = find(id); if (!p || X.busy[id]) return;
+    X.busy[id] = `${REWORK[how]}: rewriting. About 20 seconds.`; swapCard(id);
+    try {
+      const r = await api({ action: "rework", how, post: { type: p.type, title: p.title, parts: partsOf(p), facts: p.facts?.length ? p.facts : [] } }, 150000);
+      delete X.busy[id];
+      if (r.status === "ok") { keepEdit(id, { parts: r.parts, hooks: r.hooks?.length ? r.hooks : hooksOf(p) }); X.open.add(id); X.step[id] = 0; toast(r.flags?.length ? `Rewritten. Check: ${r.flags[0]}` : "Rewritten. The original is under Change it.", 4000); }
+      else toast(r.status === "limit" ? "That's enough rewrites for today." : r.error || "That didn't work.", 4500);
+    } catch { delete X.busy[id]; if (!X.data?.locked) toast("Couldn't reach the server."); }
+    swapCard(id);
+  }
+  function goTo(id) {
+    let el = document.getElementById("post-" + id);
+    if (!el) { X.limit = 200; X.open.add(id); const p = find(id), here = todays().some((x) => x.id === id) || (X.data?.picks || []).includes(id); const h = here ? "#/x" : p?.lib ? "#/x/library" : "#/x/saved"; if (location.hash !== h) { location.hash = h; setTimeout(() => goTo2(id), 350); return; } rerender(); setTimeout(() => goTo2(id), 80); return; }
+    goTo2(id);
+  }
+  function goTo2(id) { const el = document.getElementById("post-" + id); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
+
+  async function imageBlob(id) { // PNG of the picture on a card
+    const c = document.querySelector(`canvas[data-art="${CSS.escape(id)}"]`);
+    if (c) { if (!c.dataset.done) await drawArt(c, find(id).image); return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("empty"))), "image/png")); }
+    const p = find(id), o = p.image.opts[(X.photo[id] || 0) % p.image.opts.length], r = await fetch(o.img, { mode: "cors", referrerPolicy: "no-referrer" }); if (!r.ok) throw new Error("HTTP " + r.status);
+    const bmp = await createImageBitmap(await r.blob()), k = document.createElement("canvas"); k.width = bmp.width; k.height = bmp.height; k.getContext("2d").drawImage(bmp, 0, 0);
+    return new Promise((ok, no) => k.toBlob((b) => (b ? ok(b) : no(new Error("empty"))), "image/png"));
+  }
+  const openPhoto = (id) => { const p = find(id), o = p?.image?.opts?.[(X.photo[id] || 0) % p.image.opts.length]; if (o) window.open(o.img, "_blank", "noopener"); toast("Couldn't do that here, so the photo opened in a new tab. Right-click or hold it to save.", 5000); };
+  async function copyImage(id) {
+    try { if (!window.ClipboardItem || !navigator.clipboard?.write) throw new Error("no clipboard"); await navigator.clipboard.write([new ClipboardItem({ "image/png": imageBlob(id) })]); toast("Image copied. Paste it into the post.", 2500); }
+    catch { saveImage(id); }
+  }
+  async function saveImage(id) { try { const b = await imageBlob(id), a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `${(find(id)?.title || "post").replace(/[^\w]+/g, "-").toLowerCase().slice(0, 50)}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast("Image downloaded", 2000); } catch { openPhoto(id); } }
+
+  function act(t) {
+    const a = t.dataset.x, id = t.dataset.id, p = id && find(id);
+    if (a === "go") { const go = () => goTo(id); if (location.hash.startsWith("#/x")) go(); else { location.hash = "#/x"; setTimeout(go, 400); } }
+    else if (a === "reload") { X.error = null; load().then(() => rerender()); rerender(); }
+    else if (a === "lock") lockNow();
+    else if (a === "all") { X.all = !X.all; LS.set("xopenall", X.all); soft(); }
+    else if (a === "showmore") { X.limit += 16; soft(); }
+    else if (a === "type") { const k = t.dataset.t; X.types.has(k) ? X.types.delete(k) : X.types.add(k); soft(); }
+    else if (a === "refresh") refresh();
     else if (a === "filldue") refresh(t.dataset.types.split(","));
-    else if (a === "copy" && p) clip(tweetsOf(p).join("\n\n"));
-    else if (a === "copy1" && p) clip(tweetsOf(p)[Number(t.dataset.i)], `Copied part ${Number(t.dataset.i) + 1}`);
-    else if (a === "edit") { X.edit = id; still(); }
-    else if (a === "canceledit") { X.edit = null; still(); }
-    else if (a === "resetedit") { delete X.edits[id]; LS.set("xedits", X.edits); X.edit = null; still(); }
-    else if (a === "saveedit") {
-      const v = [...document.querySelectorAll(`#post-${CSS.escape(id)} [data-xedit]`)].map((x) => x.value.trim()).filter(Boolean);
-      if (v.length) { X.edits[id] = { text: v[0], thread: v.slice(1), at: Date.now() }; const keep = Object.entries(X.edits).sort((q, r) => (r[1].at || 0) - (q[1].at || 0)).slice(0, 80); X.edits = Object.fromEntries(keep); LS.set("xedits", X.edits); }
-      X.edit = null; still(); toast("Saved your version", 1500);
-    }
-    else if (a === "save" && p) { X.shelf.unshift({ ...p, savedAt: Date.now(), ds: p.graphic?.kind === "chart" ? datasets().filter((d) => d.id === p.graphic.datasetId) : undefined }); keepShelf(); still(); toast("Kept under Saved", 1500); }
-    else if (a === "unsave") { X.shelf = X.shelf.filter((s) => s.id !== id); keepShelf(); still(); }
-    else if (a === "voice") { post({ action: "voice", text: document.getElementById("xVoice").value }).then(() => { X.data.voice = document.getElementById("xVoice").value; toast("Saved. The next batch will use it.", 2500); }).catch(() => toast("Couldn't save that.")); }
-    else if (["posted", "unposted", "skip", "unskip"].includes(a)) send(a, id);
-    return true;
+    else if (a === "ask") ask();
+    else if (a === "fmt") { viewFormats.filter = t.dataset.f; rerender(); }
+    else if (a === "voice") api({ action: "voice", text: document.getElementById("xVoice").value }).then(() => { X.data.voice = document.getElementById("xVoice")?.value ?? X.data.voice; toast("Saved. The next batch will use it.", 2500); }).catch(() => toast("Couldn't save that."));
+    else if (["posted", "unposted", "skip", "unskip"].includes(a)) { if (a === "posted") X.step[id] = 0; mark(id, a, t.dataset.why); }
+    else if (!p) return;
+    else if (a === "open") { X.open.add(id); swapCard(id); }
+    else if (a === "copy") { const parts = partsOf(p), i = (X.step[id] || 0) % parts.length; if (parts.length > 1) X.open.add(id); clip(parts[i], parts.length === 1 ? "Copied" : i + 1 < parts.length ? `Part ${i + 1} copied. Post it, then tap again for part ${i + 2}.` : "Last part copied"); X.step[id] = (i + 1) % parts.length; swapCard(id); }
+    else if (a === "copy1") clip(partsOf(p)[Number(t.dataset.i)], `Part ${Number(t.dataset.i) + 1} copied`);
+    else if (a === "credit") { const o = p.image.opts[(X.photo[id] || 0) % p.image.opts.length]; clip(`Photo: ${o.credit}`, "Credit copied. Add it as the image description or in a reply."); }
+    else if (a === "hook") { const parts = [...partsOf(p)], hs = [...hooksOf(p)], i = Number(t.dataset.i), ps = parts[0].split("\n\n"), old = ps[0]; ps[0] = hs[i]; hs[i] = old.replace(/\n/g, " "); parts[0] = ps.join("\n\n"); keepEdit(id, { parts, hooks: hs }); swapCard(id); toast("Opening swapped", 1500); }
+    else if (a === "rework") rework(id, t.dataset.how);
+    else if (a === "edit") { X.edit = id; swapCard(id); }
+    else if (a === "canceledit") { X.edit = null; swapCard(id); }
+    else if (a === "addpart") { const v = [...document.querySelectorAll(`#post-${CSS.escape(id)} [data-part]`)].map((x) => x.value); keepEdit(id, { parts: [...v, ""] }); swapCard(id); }
+    else if (a === "saveedit") { const v = [...document.querySelectorAll(`#post-${CSS.escape(id)} [data-part]`)].map((x) => x.value.trim()).filter(Boolean); if (v.length) keepEdit(id, { parts: v }); X.edit = null; X.step[id] = 0; swapCard(id); toast("Saved your version", 1500); }
+    else if (a === "resetedit") { delete X.edits[id]; LS.set("xedits", X.edits); X.edit = null; swapCard(id); }
+    else if (a === "save") { X.saved.unshift({ ...p, savedAt: Date.now() }); LS.set("xshelf", X.saved.slice(0, 80)); swapCard(id); toast("Kept under Saved", 1500); }
+    else if (a === "unsave") { X.saved = X.saved.filter((s) => s.id !== id); LS.set("xshelf", X.saved); location.hash === "#/x/saved" ? soft() : swapCard(id); }
+    else if (a === "copyimg") copyImage(id);
+    else if (a === "saveimg") saveImage(id);
+    else if (a === "nextimg") { X.photo[id] = (X.photo[id] || 0) + 1; swapCard(id); }
+    else if (a === "noimg") { keepEdit(id, { parts: partsOf(p), noImg: 1 }); swapCard(id); toast("Image removed. \"Back to the original\" under Change it brings it back.", 3000); }
   }
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-x]"), open = document.querySelectorAll("details.xm[open]");
+    open.forEach((d) => { if (!d.contains(e.target) || (t && t.closest(".xm-l"))) d.open = false; });
+    if (!t || t.disabled) return; e.preventDefault(); act(t);
+  });
+  document.addEventListener("toggle", (e) => { const k = e.target.dataset?.box; if (k) X.boxes[k] = e.target.open; }, true);
   document.addEventListener("submit", (e) => { if (e.target.id === "pinForm") { e.preventDefault(); tryPin(); } });
-  document.addEventListener("input", (e) => { if (e.target.id === "pinInput") { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); paintPin(); if (e.target.value.length === 4) tryPin(); } });
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.id === "pinInput") { t.value = t.value.replace(/\D/g, "").slice(0, 4); paintPin(); if (t.value.length === 4) tryPin(); }
+    else if (t.id === "xTopic") X.topic = t.value; else if (t.id === "xSteer") X.steer = t.value;
+    else if (t.matches?.("[data-part]")) { const c = t.parentElement.querySelector(".xc"); if (c) c.outerHTML = counter(t.value); }
+  });
+  document.addEventListener("change", (e) => { if (e.target.id === "xAskImg") { X.img = e.target.checked; LS.set("xaskimg", X.img); } });
+  document.addEventListener("keydown", (e) => { if (e.target.id === "xTopic" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!X.asking) ask(); } });
+  // A photo that no longer loads shouldn't leave a broken box.
+  document.addEventListener("error", (e) => { const id = e.target?.dataset?.photo; if (!id) return; const p = find(id), left = p?.image?.opts?.length > 1; if (left) { p.image.opts.splice((X.photo[id] || 0) % p.image.opts.length, 1); X.photo[id] = 0; swapCard(id); } else e.target.closest(".xpic")?.remove(); }, true);
   ["focusin", "focusout"].forEach((n) => document.addEventListener(n, (e) => { if (e.target.id === "pinInput") setTimeout(paintPin, 0); }));
   // Using the page keeps it open; leaving it alone locks it.
   ["click", "keydown", "scroll"].forEach((n) => document.addEventListener(n, () => { if (inStudio() && X.data?.private && !X.data.locked && Date.now() - (X.touched || 0) > 30000) { X.touched = Date.now(); if (Pass.get()) Pass.touch(); else lockNow(); } }, { passive: true }));
-  setInterval(() => { if (X.data?.private && !X.data.locked && !Pass.get()) { const seen = inStudio(); stop(); Pass.clear(); X.data = { storage: X.data.storage, locked: true, ready: true }; if (seen || document.getElementById("xTeaser")) rerender(); } }, 20000);
-  document.addEventListener("input", (e) => { if (e.target.matches?.("[data-xedit]")) { const n = count(e.target.value), c = e.target.parentElement.querySelector(".xcount"); if (c) { c.textContent = `${n}/280`; c.classList.toggle("over", n > 280); } } });
-  document.addEventListener("change", (e) => { if (e.target.id === "xTypeSel") location.hash = e.target.value ? "#/x/" + e.target.value : "#/x"; });
+  setInterval(() => { if (X.data?.private && !X.data.locked && !Pass.get()) { const seen = inStudio(); stop(); Pass.clear(); locked(); if (seen || document.getElementById("xTeaser")) rerender(); } }, 20000);
 
-  async function paint() {
-    const canvases = [...document.querySelectorAll("canvas[data-graphic]")];
-    if (!canvases.length) return;
-    try { await document.fonts.ready; } catch {}
-    for (const c of canvases) { const p = find(c.dataset.graphic); if (p?.graphic) try { drawGraphic(c, p.graphic, { datasets: p.ds || datasets(), handle: S.prefs.handle, date: fmtDate(X.data?.batches?.[p.batch]?.at || p.savedAt || Date.now(), { weekday: undefined }) }); } catch (e) { console.warn("graphic", e); c.closest(".xgraphic")?.remove(); } }
+  let seer = null;
+  function paint() {
+    seer?.disconnect();
+    const draw = async (c) => { if (c.dataset.done) return; c.dataset.done = 1; const p = find(c.dataset.art); if (!p || !(await drawArt(c, p.image))) c.closest(".xpic")?.remove(); };
+    seer = "IntersectionObserver" in window ? new IntersectionObserver((l) => l.forEach((e) => { if (e.isIntersecting) { seer.unobserve(e.target); draw(e.target); } }), { rootMargin: "600px" }) : null;
+    document.querySelectorAll("canvas[data-art]").forEach((c) => (seer ? seer.observe(c) : draw(c)));
   }
-  return { load, view, teaser, onClick, paint, state: X };
+  return { load, teaser, view, paint };
 }
