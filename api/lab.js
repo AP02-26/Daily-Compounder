@@ -80,6 +80,14 @@ export default async function handler(req, res) {
       const w = [...new Set([...SEEDS.flatMap((s) => s.wiki), ...(q.get("p") || "").split(";;").filter(Boolean)])], got = await wikiExists(w);
       return res.status(200).json({ n: w.length, out: Object.fromEntries(w.map((x) => [x, got[x] === null ? "MISSING" : got[x].size < 5000 ? `short ${got[x].size} -> ${got[x].title}` : got[x].title.toLowerCase() !== x.toLowerCase() ? "-> " + got[x].title : ""]).filter(([, v]) => v)) });
     }
+    if (t === "etag") {
+      const { put, get, head } = await import("@vercel/blob"), P = "preview/etag-test.json", opt = { access: "private", addRandomSuffix: false, contentType: "application/json", allowOverwrite: true }, out = {};
+      const a = await put(P, JSON.stringify({ a: "x".repeat(+(q.get("n") || 3000)) }), opt); out.put = a.etag;
+      const g = await get(P, { access: "private", useCache: false }); out.get = g?.blob?.etag; out.hdr = g?.headers ? Object.fromEntries(g.headers) : null;
+      const h = await head(P).catch((e) => ({ err: e.message })); out.head = h.etag || h.err;
+      for (const [k, v] of Object.entries({ put: out.put, get: out.get, strip: String(out.get).replace(/^W\//, "") })) { try { const r = await put(P, JSON.stringify({ b: k + Date.now() }), { ...opt, ifMatch: v }); out["match_" + k] = "ok " + r.etag; out.put = r.etag; const g2 = await get(P, { access: "private", useCache: false }); out.get = g2.blob.etag; } catch (e) { out["match_" + k] = e.message; } }
+      return res.status(200).json(out);
+    }
     if (t === "x") { // the X Studio engine, without the lock (this file only exists on test deployments)
       const X = await import("../lib/xstudio.mjs"), { readJSON, updateJSON } = await import("../lib/store.mjs"), { waitUntil } = await import("@vercel/functions"), act = q.get("do") || "state";
       if (act === "skip") { const { makeUsage, usageForSave } = await import("../lib/llm.mjs"); const u = makeUsage(null); (q.get("m") || "").split(",").filter(Boolean).forEach((m) => u.exhausted.add(m)); await updateJSON("xstudio/state.json", (c) => ({ ...X.upgrade(c), usage: usageForSave(u) })); return res.status(200).json(usageForSave(u)); }
