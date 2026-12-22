@@ -255,6 +255,7 @@ rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); check("another
   const q = await xst(); await writeJSON(X.XPATHS.state, { ...q, step: 2, tries: {}, run: null });
   const { startX } = X; const r = await startX({ mode: "morning", background: false }); const a = await xst();
   check("morning posts wait for the reset instead of being skipped", r.status === "failed" && a.step === 2 && !a.tries[2] && X.waiting(a), JSON.stringify({ r: r.status, step: a.step, t: a.tries }));
+  { const p = await xs(); check("a morning without AI shows more from the library", a.more === X.editionToday() ? p.picks.length === X.XRULES.libraryOnDryDays : p.picks.length === X.XRULES.libraryPerDay, `${p.picks.length} picks`); }
   check("no more attempts until then", (await startX({ mode: "morning", background: false })).status === "fresh");
   await writeJSON(X.XPATHS.state, { ...a, step: q.step, tries: q.tries, run: { ...a.run, dry: "2026-01-01" }, usage: null }); // (next day's allowance)
   check("after the reset it writes again", !X.waiting(await xst()));
