@@ -96,34 +96,54 @@ function titleFor(p, id) { const m = p.match(new RegExp(`^\\[${id}\\] \\([^)]*\\
 function snipFor(p, id) { const m = p.match(new RegExp(`^\\[${id}\\] [^\\n]* :: ([^\\n]*)$`, "m")); return m ? m[1].trim() : ""; }
 const item = (p, id, extra = {}) => ({ id, headline: titleFor(p, id).replace(/ Mn\b/, " million").slice(0, 90), summary: snipFor(p, id) || "Plain-English summary of the story.", why: "Shows where capital and policy are moving, and who gains or loses from it.", watch: "Next quarter's numbers and any follow-on announcements.", jargon: /repo/i.test(titleFor(p, id)) ? [{ term: "repo rate", meaning: "The rate at which the RBI lends short-term money to banks." }] : /DRHP/.test(titleFor(p, id)) ? [{ term: "DRHP", meaning: "Draft Red Herring Prospectus: the first IPO filing with SEBI." }] : [], importance: 4, ...extra });
 
-// Simulated writer. First pass plants the faults a real model makes; the editor pass returns clean text.
-const CLEAN = [
-  "Somebody at a packaging company is having a very good week and nobody will write about it.", "If your bill can be paid in 90 days, congratulations, you're also a lender.", "No idea how the parking guy knows exactly which car is about to leave. Best demand forecasting in the city.",
-  "Half of running a hostel mess is knowing that attendance drops on paneer day two.", "I'd ask the warehouse supervisor before I'd ask the dashboard.", "Honestly the plan was fine. It was the eleven other plans that killed it.", "Price went up, pack got smaller, and we all just looked at the wrapper and moved on.",
-  "My guess is the small transporters feel this before the big ones do. They've got no cushion.", "Still not sure why this works, but shops that give you a basket sell more than shops that don't.", "The spreadsheet was right. We'd asked it the wrong thing.",
+// ---------- X Studio: a simulated scout, writer, second reader, picture editor and podcast listener ----------
+// The first draft plants the faults a real model makes; the rewrite is clean.
+const GOOD = [
+  ["In 2012 the firm paid $4.1 billion for something it already used.\n\nThe odd part is who sold it.", "The seller needed cash that year because its own customers paid late. So the price was low, and the buyer got the whole factory instead of a contract.\n\nIf you depend on one supplier, buying it can cost less than losing it.", "What I can't work out is who else could have bought it. Does anyone know?"],
+  ["About 40% of the price goes to the shop.\n\nI expected less, since the shop only stacks shelves.", "But it also carries the risk. When a product doesn't sell, the shop pays for the space it took, so it asks for more up front.\n\nSay a shelf earns \u20b9100 a day. An item that sits for 10 days costs \u20b91,000 before anyone buys it.", "That's why small brands start online. Does it still work for them at a bigger size?"],
 ];
-export const FAULTS = { P1: "The deal isn't about growth, it's about survival — and here's why that matters for the landscape.", P2: "This stock is undervalued, buy the dip before everyone else does.", P3: "Margins fell by 47.3% last quarter at 219 of the stores we looked at.", P4: "Last week I met a founder in Bengaluru who told me the real secret.", P5: "Starter pack for a case competition team at 3 am:" };
-function fakeX(p) {
-  const edit = p.startsWith("Some drafts sounded");
-  const blocks = p.split(/^### /m).slice(1);
+export const FAULTS = {
+  P1: { parts: ["The deal isn't about growth, it's about survival \u2014 and here's why that matters for the landscape.", "Speed wins."] },
+  P2: { parts: ["This stock is undervalued, buy the dip before everyone else does because it means more money for you if you wait."] },
+  P3: { parts: ["Margins fell by 47.3% last quarter at 219 of the stores because rent went up and the lease means they pay either way."] },
+  P4: { parts: ["Last week I met a founder who told me the margin was 40% because customers pay before they get anything at all."] },
+  P5: { parts: ["Say you pay 1000 and get 1200 back, so you made 25%.\n\nThat means the shop kept nothing because the rate was wrong."], calc: [{ sum: "1200/1000-1", is: 0.25 }] },
+};
+function fakeWriter(p) {
+  const edit = /^An editor sent these posts back/.test(p), one = /^Write one X post|^Rewrite this X post/.test(p), clips = /podcast moment/.test(p);
   if (edit) sim.edits = (sim.edits || 0) + 1;
-  return { posts: blocks.map((b, i) => {
-    const key = b.match(/^(P\d+)/)[1], n = Number(key.slice(1)), len = (b.match(/Length: (.*)/) || [])[1] || "";
-    const journey = /My learning log/.test(b), img = (b.match(/kind "(\w+)"/) || [])[1];
-    let text = `${CLEAN[(n + (edit ? 3 : 0)) % CLEAN.length]} ${["", "Odd one.", "Anyway.", "Might be wrong."][n % 4]}`.trim();
-    if (journey) text = "This week I finally understood [concept]. It took [number] tries and one very patient [person].";
-    if (!edit && FAULTS[key] && !journey) text = FAULTS[key];
-    if (sim.stubborn && FAULTS[key]) text = FAULTS[key];
-    return { key, text, thread: /^thread/.test(len) ? ["Then it got worse.", "They kept the old machine running for another year.", "Nobody asked why."] : /^the puzzle/.test(len) ? ["Shop B. It sells the same shelf six times over."] : [], poll: /^a one-line question/.test(len) ? { options: ["Sales", "Product", "Anyone who'll do both", "Nobody yet"] } : undefined, angle: "Small observation " + n, hook: "People will want to add their own example", graphic: img ? { kind: img, title: "One idea, drawn", points: ["Cash comes in first", "Supplier waits", "You use the gap", "Slows down, it bites"], example: "Say you sell for 100 today and pay 70 in 60 days", panels: [{ label: "The plan", text: "Finish by 9 pm" }, { label: "The plan at 2 am", text: "who has the latest version" }] } : undefined };
+  const keys = one ? ["P1"] : [...p.matchAll(/^### (P\d+)/gm)].map((m) => m[1]);
+  return { posts: [...new Set(keys)].map((key) => {
+    const n = Number(key.slice(1)), block = (p.split(new RegExp(`^### ${key}\\b`, "m"))[1] || "").split(/^### P/m)[0], topic = (block.match(/Topic: ([^\n]*)/) || [, key])[1].slice(0, 40);
+    let parts = GOOD[n % GOOD.length].map((x, i) => (i ? x : `${topic}: ${x}`)), calc = [{ sum: "100*10", is: 1000 }];
+    if (/Interview question/.test(block)) parts = [`${topic}. A machine costs \u20b9100 and saves \u20b920 a year.\n\nHow long until it has paid for itself?`, "5 years. 100 / 20 = 5.\n\nThe usual slip is to forget that the machine may not last that long."], calc = [{ sum: "100/20", is: 5 }];
+    if (/1 part\b/.test(block) || clips) parts = [`${topic}: ${GOOD[1][1]}`];
+    if (clips) parts = [`Asha Rao on why good shops say no: "a shop is a promise about what you will not sell". From Test Show.`];
+    if (!edit && !one && !clips && FAULTS[key]) { parts = FAULTS[key].parts; calc = FAULTS[key].calc || []; }
+    if (sim.stubborn && FAULTS[key]) parts = FAULTS[key].parts;
+    return { key, title: `${topic}`, parts, hooks: [`A different first line for ${topic} that is long enough`, `Another opening for ${topic} with a fact in it`], calc, used: [1, 2, 3], check: "", ...(/Image: sketch/.test(block) ? { sketch: { layout: "bars", title: "A small sum", items: [{ label: "Before", value: 1, note: "1" }, { label: "After", value: 2, note: "2" }] } } : {}) };
   }) };
+}
+function fakeStudio(props, body, p) {
+  if (props.posts) {
+    const f = props.posts.items.properties;
+    if (f.hook) { sim.judged = (sim.judged || 0) + 1; return { posts: [...p.matchAll(/^### (P\d+)/gm)].map((m, i) => ({ key: m[1], hook: 3 + (i % 3), explains: 4, human: 4, unsupported: sim.liar && i === 6 ? ["the seller needed cash that year"] : [] })) }; }
+    if (f.photos) return { posts: [...p.matchAll(/POST (P\d+)/g)].map((m) => ({ post: m[1], photos: [1, 2], what: "the shop" })) };
+    (sim.xPrompts ||= []).push(p); return fakeWriter(p);
+  }
+  if (props.briefs) { (sim.scouts ||= []).push(p); const n = [...p.matchAll(/^S(\d+) /gm)].map((m) => m[1]); return { briefs: [...n.slice(0, 8).map((k, i) => ({ type: i % 3 === 2 ? "take" : "news", story: "S" + k, title: `Behind story ${k} number ${["alpha", "bravo", "cargo", "delta", "eagle", "focus", "grain", "harbour"][i]}`, angle: "Who pays for this and who gains?", wiki: ["Known Page"], news: "", photo: i % 2 ? ["Known shop"] : [], shows: "" })), { type: "breakdown", story: "", title: "Zeppelin mooring fees", angle: "Why did it cost so much?", wiki: ["Known Page"], news: "", photo: ["Known shop"], shows: "a zeppelin" }, { type: "breakdown", story: "", title: "Unsourced rumour factory", angle: "Nobody knows", wiki: ["Missing Page"], photo: [] }] }; }
+  if (props.picks) return { picks: [...p.matchAll(/^E(\d+) /gm)].map((m) => ({ episode: Number(m[1]), chapter: 2, why: "" })) };
+  if (props.quote) { const t = body.contents[0].parts.find((x) => x.video_metadata || x.videoMetadata)?.video_metadata, from = parseInt(t.start_offset); sim.heard = (sim.heard || 0) + 1; const c = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; return { good: sim.heard % 5 !== 0 || /this bit was great/.test(p), score: 6 + (sim.heard % 4), start: c(from + 30), end: c(from + 95), speaker: "Asha Rao", quote: "A shop is a promise about what you will not sell.", gist: "She argues that saying no to products makes buyers trust the rest, and gives the example of her own shop." }; }
+  if (props.angle && props.wiki) return { title: "Branches side by side", angle: "Why do banks open next to each other?", type: "breakdown", wiki: ["Known Page", "Missing Page"], news: "", photo: ["Known shop"], shows: "two banks" };
+  return null;
 }
 
 function fakeGemini(body, model) {
-  const p = body.contents[0].parts[0].text;
+  const p = body.contents[0].parts[0].text || "";
   const props = body.generationConfig.responseSchema?.properties || {};
   const all = ids(p);
   let json;
-  if (props.posts) { json = fakeX(p); (sim.xPrompts ||= []).push(p); }
+  if (props.posts || props.briefs || props.picks || props.quote || (props.angle && props.wiki)) json = fakeStudio(props, body, body.contents[0].parts.map((x) => x.text || "").join("\n"));
   else if (/sections of today's edition are too short/.test(p)) {
     json = {}; sim.topUps = (sim.topUps || 0) + 1;
     for (const [k, c] of [["business", "b"], ["global", "g"], ["vc", "v"], ["pe", "e"]]) if (props[k]) json[k] = sim.gemini === "lazy-twice" ? [] : all.filter((i) => i[0] === c).slice(0, 10).map((id) => item(p, id, k === "vc" || k === "pe" ? { kind: "Trend" } : {}));
@@ -177,7 +197,7 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   if (url.startsWith("https://example.com/")) {
     const d = findSnippet(url);
-    return new Response(`<html><head><meta property="og:description" content="${(d || "A short description of this story that is long enough.").replace(/"/g, "")}"></head><body></body></html>`, { headers: { "content-type": "text/html" } });
+    return new Response(`<html><head><meta property="og:description" content="${(d || "A short description of this story that is long enough.").replace(/"/g, "")}"></head><body><p>The company said the plan would cost about 40% less than the last one because it owns the factory already.</p><p>${"The buyer pays in advance, which means the seller never needs a loan for the stock that it holds in 2012. ".repeat(12)}</p></body></html>`, { headers: { "content-type": "text/html" } });
   }
   if (url.includes("finance.yahoo.com")) {
     const sym = decodeURIComponent(url.split("/chart/")[1].split("?")[0]);
@@ -185,7 +205,7 @@ globalThis.fetch = async (url, opts = {}) => {
     return new Response(JSON.stringify(quote(sym, p, pr)));
   }
   if (url.includes("generativelanguage.googleapis.com")) {
-    if (url.includes("/models?")) return new Response(JSON.stringify({ models: ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.9-flash-preview", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash-image"].map((n) => ({ name: "models/" + n, supportedGenerationMethods: ["generateContent"] })) }));
+    if (url.includes("/models?")) return new Response(JSON.stringify({ models: ["gemini-helium", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.9-flash-preview", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash-image"].map((n) => ({ name: "models/" + n, supportedGenerationMethods: ["generateContent"] })) }));
     const model = url.split("/models/")[1].split(":")[0];
     sim.calls.push(model);
     sim.keys = sim.keys || []; sim.keys.push((url.match(/key=([^&]+)/) || [])[1] + ":" + model);
@@ -198,6 +218,21 @@ globalThis.fetch = async (url, opts = {}) => {
     const json = fakeGemini(body, model);
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "…", thought: true }, { text: JSON.stringify(json) }] } }] }));
   }
+  // Free libraries behind X Studio
+  if (url.includes("wikipedia.org/w/api.php")) {
+    sim.wiki = (sim.wiki || 0) + 1; const u = new URL(url), t = u.searchParams.get("titles") || "";
+    if (sim.wikiBusy > 0) { sim.wikiBusy--; return new Response("slow down", { status: 429, headers: { "retry-after": "1" } }); }
+    if (u.searchParams.get("list") === "search") return new Response(JSON.stringify({ query: { search: [{ title: "Known Page" }] } }));
+    if (/prop=info/.test(url)) return new Response(JSON.stringify({ query: { pages: t.split("|").map((x) => (/Missing/.test(x) ? { title: x, missing: true } : { title: x, length: 40000 })) } }));
+    const text = Array.from({ length: 14 }, (_, i) => `In ${2000 + i} the company sold ${(i + 1) * 100} million units because the price fell by ${i + 5}% that year.`).join(" ") + " In 2012 it paid $4.1 billion for a supplier. The shop keeps about 40% of the price since it carries the risk.";
+    return new Response(JSON.stringify({ query: { pages: [/Missing/.test(t) ? { title: t, missing: true } : { title: t, canonicalurl: "https://en.wikipedia.org/wiki/" + encodeURIComponent(t), extract: `${text}\n\n== History ==\n${text}\n\n== References ==\nIgnore this line with 999 numbers in it please.` }] } }));
+  }
+  if (url.includes("commons.wikimedia.org/w/api.php")) return new Response(JSON.stringify({ query: { pages: [1, 2].map((i) => ({ index: i, title: `File:Known shop ${i}.jpg`, imageinfo: [{ url: `https://upload.wikimedia.org/a${i}.jpg`, thumburl: `https://upload.wikimedia.org/1280px-a${i}.jpg`, width: 2000, height: 1400, mime: "image/jpeg", descriptionurl: `https://commons.wikimedia.org/wiki/File:A${i}.jpg`, extmetadata: { LicenseShortName: { value: "CC BY-SA 4.0" }, Artist: { value: "A. Person" }, ImageDescription: { value: "Known shop front" } } }] })) } }));
+  if (url.includes("wikimedia.org/")) return new Response(Buffer.from("fake-jpeg"), { headers: { "content-type": "image/jpeg" } });
+  if (url.includes("openverse.org")) return new Response(JSON.stringify({ results: [] }));
+  if (url.includes("api.worldbank.org")) { const m = url.match(/country\/([^/]+)\/indicator\/([^?]+)/), rank = /mrnev/.test(url), cs = decodeURIComponent(m[1]).split(";"); return new Response(JSON.stringify([{ total: 1 }, cs.flatMap((c, k) => (rank ? [2025] : Array.from({ length: 26 }, (_, i) => 2000 + i)).map((y) => ({ countryiso3code: c, date: String(y), value: 10 + k * 7 + (y - 2000) * 1.5, indicator: { id: m[2], value: "Test indicator" } })))])); }
+  if (url.includes("youtube.com/feeds")) { const id = url.split("channel_id=")[1]; return new Response(`<?xml version="1.0"?><feed xmlns:yt="y" xmlns:media="m">${[0, 1].map((i) => `<entry><yt:videoId>${(id.slice(2, 12) + i).padEnd(11, "x").slice(0, 11)}</yt:videoId><title>Episode ${i} about shops</title><link rel="alternate" href="https://www.youtube.com/${i === 1 && id.endsWith("w") ? "shorts/" : "watch?v="}x"/><published>${new Date(Date.now() - 864e5 * (3 + i)).toISOString()}</published><media:group><media:description>Talk\n0:00 Intro\n5:00 Why shops say no\n14:20 Prices\n31:05 The end</media:description></media:group></entry>`).join("")}</feed>`); }
+  if (url.includes("news.google.com/rss/search")) return new Response(`<?xml version="1.0"?><rss version="2.0"><channel><item><title>Company expands to 12 cities - Test Times</title><link>https://news.google.com/x1</link><pubDate>${H(30)}</pubDate></item></channel></rss>`, { headers: { "content-type": "application/rss+xml" } });
   if (url.includes("dictionaryapi.dev")) return new Response("[]");
   return realFetch(url, opts);
 };

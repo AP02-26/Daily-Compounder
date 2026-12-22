@@ -11,7 +11,7 @@ export default async function handler(req, res) {
   const poll = url.searchParams.has("poll");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   const basic = async (why) => {
-    const ed = await buildEdition({ mode: "deep", forceTier: "fast", deadline: Date.now() + 270000, withX: true });
+    const ed = await buildEdition({ mode: "deep", forceTier: "fast", deadline: Date.now() + 270000 });
     ed._meta = { storage: "none", storageError: why || null, refreshing: false, serverTime: new Date().toISOString() };
     res.setHeader("Cache-Control", "public, s-maxage=7200, stale-while-revalidate=43200");
     return res.status(200).send(JSON.stringify(ed));

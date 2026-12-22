@@ -41,7 +41,7 @@ export default async function handler(req, res) {
       return res.status(200).json(await feedback(b.marks || b));
     }
     // Family members open other pages, which also ask this address. Once today's writing is done there is nothing to check for them.
-    if (!ok && once.day === editionDay() && Date.now() - once.at < 36e5) return res.status(200).json({ storage: storeMode(), locked: true, ready: lockReady() });
+    if (!ok && storeMode() === "blob" && once.day === editionDay() && Date.now() - once.at < 36e5) return res.status(200).json({ storage: storeMode(), locked: true, ready: lockReady() });
     const poll = q.has("poll"), day = q.get("day");
     let state = await readState({ maxAge: poll ? 7000 : 1500 });
     if (day && ok) { const d = /^\d{4}-\d{2}-\d{2}$/.test(day) ? await dayPosts(state, day) : null; return d ? res.status(200).json(d) : res.status(404).json({ error: "not found" }); }
