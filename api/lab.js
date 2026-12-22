@@ -75,6 +75,17 @@ export default async function handler(req, res) {
       const picked = await choosePhotos([{ key: "P1", about: q.get("about") || q.get("p"), shows: q.get("shows") || "", cands: list }], { usage, deadline: Date.now() + 60000, log: (m) => list.push(m) });
       return res.status(200).json({ ms: Date.now() - s0, list, picked, usage: usage.counts });
     }
+    if (t === "pix") { // sets: key~about~shows~q1|q2;;...
+      const sets = await Promise.all((q.get("sets") || "").split(";;").map(async (x, i) => { const [id, about, shows, qs] = x.split("~"); return { key: "P" + (i + 1), id, about, shows, cands: await findPhotos(qs.split("|"), { max: 5 }) }; }));
+      const usage = makeUsage(), errs = [];
+      const got = await choosePhotos(sets, { usage, deadline: Date.now() + 90000, log: (m) => errs.push(m) });
+      const out = [];
+      for (const s of sets) {
+        const l = (got[s.key]?.length ? got[s.key] : []).slice(0, 3);
+        out.push({ id: s.id, found: s.cands.length, picks: await Promise.all(l.map(async (c) => ({ ...c, b64: await fetch(c.small.replace("/500px-", "/330px-"), { headers: { "user-agent": UA } }).then(async (r) => r.ok ? Buffer.from(await r.arrayBuffer()).toString("base64") : "").catch(() => "") }))) });
+      }
+      return res.status(200).json({ out, errs, usage: usage.counts });
+    }
     if (t === "yt") {
       const parts = [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${q.get("v")}` }, video_metadata: { ...(q.get("s") ? { start_offset: `${q.get("s")}s` } : {}), ...(q.get("e") ? { end_offset: `${q.get("e")}s` } : {}), fps: Number(q.get("fps") || 0.2) } }, { text: q.get("p") || "Transcribe the most interesting 45-90 seconds of this clip word for word with start and end timestamps (measured from the beginning of the full video), say who is speaking, and explain in one sentence why it is interesting. Reply as JSON {start, end, speaker, words, why}." }];
       return res.status(200).json(await gem(q.get("m"), { contents: [{ role: "user", parts }], generationConfig: { maxOutputTokens: 4000, temperature: 0.3, mediaResolution: "MEDIA_RESOLUTION_LOW" } }, 240000));
