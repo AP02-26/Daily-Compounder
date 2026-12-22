@@ -523,7 +523,8 @@ async function viewStatus() {
         <div class="checkrow">${ok(st.keys.gemini || st.keys.claude || st.keys.openai)} AI key set (${["gemini", "claude", "openai"].filter((k) => st.keys[k]).join(", ") || "none"}) ${!st.keys.gemini ? `<div class="small muted">Add GEMINI_API_KEY in Vercel → Settings → Environment Variables, then redeploy.</div>` : ""}</div>
         <div class="checkrow">${ok(!!ed)} An edition has been built ${ed ? `<span class="small muted">(${fmtTime(ed.generatedAt)}, ${ago(ed.generatedAt)})</span>` : ""}</div>
         <div class="checkrow">${ok(ed && ed.day === editionDay() && ed.deepAt)} Today's morning edition done ${st.morningDue ? '<span class="small muted">(due: it will run on the next visit or the 6 am schedule)</span>' : ""}</div>
-        <div class="checkrow">${ok(st.xstudio?.drafts > 0)} X Studio drafts today: <b>${st.xstudio?.drafts || 0}</b> ${st.xstudio?.lastRun ? `<div class="small muted">Last batch: ${st.xstudio.lastRun.kept} kept, ${st.xstudio.lastRun.rewritten} rewritten, ${st.xstudio.lastRun.dropped} thrown away · ${esc((st.xstudio.lastRun.models || []).join(", "))}</div>` : ""}${st.xstudio?.lock?.ok === false ? `<div class="small status-bad">${esc(st.xstudio.lock.error || "")}</div>` : ""}</div>
+        <div class="checkrow">${ok(st.xstudio?.drafts > 0)} X Studio posts today: <b>${st.xstudio?.drafts || 0}</b> <span class="small muted">(morning runs ${st.xstudio?.step || 0} of ${st.xstudio?.steps || 4}, library ${st.xstudio?.library || 0})</span> ${st.xstudio?.lastRun ? `<div class="small muted">Last run: ${st.xstudio.lastRun.kept || 0} kept, ${st.xstudio.lastRun.rewritten || 0} rewritten, ${st.xstudio.lastRun.dropped || 0} thrown away · ${esc((st.xstudio.lastRun.models || []).join(", "))}</div>` : ""}${st.xstudio?.run?.ok === false ? `<div class="small status-bad">${esc(st.xstudio.run.error || "")}</div>` : ""}</div>
+        ${st.storageUse ? `<div class="checkrow">${ok(!st.storageUse.slowingDown)} Free storage this month: about <b>${st.storageUse.writes}</b> of ${st.storageUse.limits.w} saves, <b>${st.storageUse.reads}</b> of ${st.storageUse.limits.r} reads ${st.storageUse.slowingDown ? `<div class="small muted">Close to the monthly limit, so automatic refreshes are spaced out until the 1st.</div>` : ""}</div>` : ""}
         <div class="checkrow">${ok(!st.paidAI)} Only free AI is used ${st.paidAI ? `<div class="small muted">ALLOW_PAID_AI is on. Remove it in Vercel to go back to free only.</div>` : ""}</div>
         <div class="checkrow">${ok(st.keys.studioPin)} X Studio is locked with a code ${st.keys.studioPin ? "" : `<div class="small muted">Set STUDIO_PIN (4 digits) in Vercel → Settings → Environment Variables, then redeploy.</div>`}</div>
       </section>
@@ -547,11 +548,12 @@ async function viewStatus() {
 function viewAbout() {
   return `<article class="card prose" style="max-width:none">${md(`### How The Daily Compounder works
 - **A full morning edition** is prepared every day around 6 am IST: about 50 news feeds are read, duplicates merged, the top stories' publisher synopses fetched, and an AI editor picks what matters and rewrites it in plain English with analysis, jargon explained, and the VC and PE desks. One story also becomes a short practice case.
-- **X Studio** is written right after, in a separate run. A planner gives every draft its own topic (some from the news, most not), an AI writes them, and a strict check throws out anything robotic, unsourced or close to investment advice. It remembers what you've posted.
+- **X Studio** is written right after, in four runs. A planner gives every post its own topic. For each one the site reads up first (the article, Wikipedia, World Bank data), an AI writes it from those facts, code checks every figure and sum against them, and a second AI reads it as a stranger would. Weak ones are rewritten or thrown away. Podcast clips are found by listening to the chapters of recent episodes. It remembers what you've posted.
+- **Pictures** in X Studio are real photos from Wikimedia Commons and Flickr that allow reuse with credit, or charts and sketches drawn from the post's own numbers.
 - **Consult Desk** cases, concepts and stories were written once and rotate daily, so they never depend on AI being available.
 - **Everything is free to run.** Paid AI models are switched off in the code.
 - **During the day** the site refreshes itself in the background whenever it's opened and the edition is over 90 minutes old. **Update now** forces a refresh (at most every 12 minutes). New stories are marked NEW.
-- **Your progress** (saved stories, read marks, lessons, Skill Lab steps, solved cases, saved drafts, streak) is stored only in your browser. Which drafts you've posted is kept with the site, so the next batch can avoid repeats.
+- **Your progress** (saved stories, read marks, lessons, Skill Lab steps, solved cases, saved posts, streak) is stored only in your browser. Which posts you've used is kept with the site, so the next batch can avoid repeats.
 - **Summaries and drafts are AI-written** from headlines and short publisher synopses. Read the original before relying on details or posting.
 - **Double-click any word** (or select a phrase) for a definition. Dotted underlines mark explained jargon.
 - **Market data** is delayed and indicative. Nothing on this site is investment advice.`)}</article>`;
@@ -564,7 +566,7 @@ function noEdition() {
 
 // ───────────────────────── router ─────────────────────────
 async function route() {
-  const [, r = "today", a] = (location.hash || "#/today").split("/");
+  const [, r = "today", a, b] = (location.hash || "#/today").split("/");
   document.querySelectorAll("#nav a").forEach((x) => { const on = x.dataset.route === r; x.classList.toggle("on", on); if (on) { const n = $("#nav"); n.scrollLeft = Math.max(0, x.offsetLeft - n.offsetLeft - n.clientWidth / 2 + x.offsetWidth / 2); } });
   if (r !== "archive") S.viewing = null;
   let html;
@@ -572,7 +574,7 @@ async function route() {
     case "vc": html = viewVC(S.edition); break;
     case "pe": html = viewPE(S.edition); break;
     case "news": html = viewNews(S.edition, a || "business"); break;
-    case "x": html = studio.view(a); break;
+    case "x": html = studio.view(a, b); break;
     case "consult": html = consult.view(a, S.edition); break;
     case "deals": html = await viewDeals(); break;
     case "academy": html = a ? viewLesson(a) : viewAcademy(); break;
@@ -601,10 +603,9 @@ function findItem(key) {
   return pool.find((x) => itemKey(x) === key);
 }
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-save],[data-read],[data-open],[data-quiz],[data-copy],[data-xa],[data-xtype],[data-xgo],[data-cd],[data-dl],[data-lessondone],[data-setlevel],[data-dealfilter],[data-fmtfilter],[data-fmt],[data-jump],#btnRetry,.term");
+  const t = e.target.closest("[data-save],[data-read],[data-open],[data-quiz],[data-copy],[data-cd],[data-lessondone],[data-setlevel],[data-dealfilter],[data-jump],#btnRetry,.term");
   if (!t) { if (!e.target.closest("#pop")) hidePop(); return; }
   if (t.id === "btnRetry") { updateNow(); return; }
-  if ((t.dataset.xa || t.dataset.xtype !== undefined || t.dataset.xgo || t.dataset.fmtfilter || t.dataset.fmt) && studio.onClick(t)) { e.preventDefault(); return; }
   if (t.dataset.cd && consult.onClick(t)) return;
   if (t.dataset.jump) { e.preventDefault(); document.getElementById(t.dataset.jump)?.scrollIntoView({ behavior: "smooth" }); return; }
   if (t.matches(".term")) { e.preventDefault(); showPop(t.dataset.term, t.dataset.def, t.getBoundingClientRect()); return; }
@@ -625,11 +626,6 @@ document.addEventListener("click", (e) => {
     const l = LESSONS.find((x) => x.id === id); const box = t.closest(".card"); if (box) box.innerHTML = quizHTML(l, t.dataset.ctx); return;
   }
   if (t.dataset.copy) { navigator.clipboard?.writeText(t.dataset.copy).then(() => toast("Copied", 1500)); return; }
-  if (t.dataset.dl) {
-    const c = document.querySelector(`canvas[data-graphic="${CSS.escape(t.dataset.dl)}"]`);
-    if (c) c.toBlob((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `compounder-${t.dataset.dl}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, "image/png");
-    return;
-  }
   if (t.dataset.lessondone) { const id = t.dataset.lessondone; S.lessons[id] = !S.lessons[id]; persist(); route(); if (S.lessons[id]) toast("Lesson complete. Nice work.", 1800); return; }
   if (t.dataset.setlevel) { S.prefs.level = Number(t.dataset.setlevel); persist(); route(); toast(`Current level set to ${S.prefs.level}`, 1800); return; }
   if (t.dataset.dealfilter) { viewVC.filter = t.dataset.dealfilter; route(); }
@@ -694,7 +690,7 @@ $("#settings").addEventListener("close", () => {
   S.prefs.level = Number($("#setLevel").value);
   persist(); renderHeader(); route();
 });
-$("#btnReset").onclick = () => { if (confirm("Reset your saved stories, read marks, lesson, Skill Lab, Consult Desk and saved X drafts in this browser?")) { ["read", "saved", "lessons", "steps", "quiz", "streak", "seen", "xused", "xedits", "xshelf", "cases", "concepts", "casebook", "casenotes"].forEach((k) => localStorage.removeItem("dc:" + k)); location.reload(); } };
+$("#btnReset").onclick = () => { if (confirm("Reset your saved stories, read marks, lesson, Skill Lab, Consult Desk and saved X posts in this browser?")) { ["read", "saved", "lessons", "steps", "quiz", "streak", "seen", "xused", "xedits", "xshelf", "cases", "concepts", "casebook", "casenotes"].forEach((k) => localStorage.removeItem("dc:" + k)); location.reload(); } };
 $("#btnUpdate").onclick = () => updateNow();
 
 // ───────────────────────── boot ─────────────────────────

@@ -23,7 +23,7 @@ export function createStudio(ctx) {
   const { S, LS, esc, toast, getJSON, fmtTime, fmtDate, rerender } = ctx;
   const X = {
     data: null, lib: null, days: {}, error: null, timer: null, edit: null, open: new Set(), all: LS.get("xopenall", false), types: new Set(), steer: "", topic: "", img: LS.get("xaskimg", true),
-    asking: null, busy: {}, step: {}, photo: {}, limit: 14, edits: loadEdits(), saved: loadSaved(), marks: [],
+    asking: null, busy: {}, step: {}, photo: {}, boxes: {}, limit: 14, edits: loadEdits(), saved: loadSaved(), marks: [],
   };
   // Posts edited or saved in the previous version had a different shape.
   function loadEdits() { const e = LS.get("xedits", {}); return Object.fromEntries(Object.entries(e).filter(([, v]) => v).map(([k, v]) => [k, v.parts ? v : { parts: [v.text, ...(v.thread || [])].filter(Boolean), at: v.at || 0 }])); }
@@ -86,6 +86,7 @@ export function createStudio(ctx) {
     Promise.resolve(rerender()).then(() => { window.scrollTo(0, y); const n = id && document.getElementById(id); if (n) { n.focus({ preventScroll: true }); if (sel) try { n.setSelectionRange(...sel); } catch {} } });
   }
 
+  const wide = () => matchMedia("(min-width:861px)").matches;
   const flag = (id) => X.data?.flags?.[id] || {};
   const todays = () => X.data?.posts || [];
   const picks = () => (X.data?.picks || []).map((id) => (X.lib || []).find((p) => p.id === id)).filter(Boolean);
@@ -181,21 +182,21 @@ export function createStudio(ctx) {
   // ───────────── side boxes ─────────────
   function askBox() {
     const d = X.data, a = X.asking;
-    return `<section class="card xask"><h3>Write about this</h3>
+    return `<details class="card xask" ${wide() || a || X.topic || X.boxes.ask ? "open" : ""} data-box="ask"><summary>✍️ Write about this</summary>
       <textarea id="xTopic" rows="4" maxlength="900" placeholder="Anything on your mind, or paste an article or YouTube link. For example: why do banks open branches near each other?" ${a ? "disabled" : ""}>${esc(X.topic)}</textarea>
       <label class="xck"><input type="checkbox" id="xAskImg" ${X.img ? "checked" : ""} ${a ? "disabled" : ""} /> Find an image for it</label>
       <button class="btn big" data-x="ask" ${a || !d.asksLeft ? "disabled" : ""}>${a ? `<span class="spin"></span> <span data-ask>${askStage()}</span>` : "Write it"}</button>
-      <div class="small muted">${a ? "Two versions, a short one and a fuller one. Usually about a minute. You can keep reading." : `It reads up first, then gives you two versions with sources. ${d.asksLeft} of ${d.asksPerDay} left today.`}</div></section>`;
+      <div class="small muted">${a ? "Two versions, a short one and a fuller one. Usually about a minute. You can keep reading." : `It reads up first, then gives you two versions with sources. ${d.asksLeft} of ${d.asksPerDay} left today.`}</div></details>`;
   }
   const askStage = () => { const s = Math.round((Date.now() - X.asking) / 1000); return `${s < 14 ? "Reading up on it" : s < 50 ? "Writing two versions" : "Checking the facts"} · ${s}s`; };
   function moreBox() {
     const d = X.data, left = d.refreshesLeft ?? 0;
     if (d.writing) return `<section class="card xmore"><h3><span class="spin dark"></span> Writing ${d.writingMode === "morning" ? "today's posts" : "more posts"} · <span data-clock>${clock()}</span></h3><p class="small muted">It researches each topic, writes, then a second reader throws out the weak ones. Usually 2 to 4 minutes${d.writingMode === "morning" ? `, run ${Math.min((d.step || 0) + 1, d.steps)} of ${d.steps}` : ""}. New posts appear by themselves.</p></section>`;
-    return `<section class="card xmore"><h3>Want more?</h3><div class="chips">${Object.entries(TYPE).map(([k, [l]]) => `<button class="chip ${X.types.has(k) ? "on" : ""}" data-x="type" data-t="${k}">${l}</button>`).join("")}</div>
+    return `<details class="card xmore" ${wide() || X.types.size || X.steer || X.boxes.more ? "open" : ""} data-box="more"><summary>↻ Want more?</summary><div class="chips">${Object.entries(TYPE).map(([k, [l]]) => `<button class="chip ${X.types.has(k) ? "on" : ""}" data-x="type" data-t="${k}">${l}</button>`).join("")}</div>
       ${d.private ? `<input id="xSteer" maxlength="160" value="${esc(X.steer)}" placeholder="Optional: lean towards, e.g. pricing" />` : ""}
       <button class="btn big" data-x="refresh" ${left ? "" : "disabled"}>↻ Write 12 more</button>
       <div class="small muted">${X.types.size ? "Only the types you picked." : "Pick types, or leave it and it fills the gaps in what you've posted."} ${left} of ${d.refreshPerDay} left today.${d.step > 0 && d.step < d.steps ? " More of today's posts are still on their way." : ""}</div>
-      ${d.lastError ? `<div class="xnote">Last try didn't work: ${esc(d.lastError)}</div>` : ""}</section>`;
+      ${d.lastError ? `<div class="xnote">Last try didn't work: ${esc(d.lastError)}</div>` : ""}</details>`;
   }
   function mixBox() {
     const m = X.data?.mix; if (!m) return "";
@@ -263,8 +264,8 @@ export function createStudio(ctx) {
       main = `<p class="xs-intro"><b>${TYPE[tab][0]}.</b> ${TYPE[tab][1]}</p>` + (l.length ? paged(l.sort((a, b) => (live(b) ? 1 : 0) - (live(a) ? 1 : 0))) : `<div class="empty">None right now. Pick this type under <b>Want more?</b> and write 12 more.</div>`);
     }
     return `<div class="xs-top"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Finished posts. Copy, attach the picture, post.</p></div><div class="xs-top-b"><button class="btn ghost" data-x="all">${X.all ? "Collapse threads" : "Open all threads"}</button>${X.data.private ? `<button class="btn ghost" data-x="lock">🔒 Lock</button>` : ""}</div></div>
-      <div class="xs">${nav}<div class="xs-do">${askBox()}${moreBox()}</div><main class="xs-feed">${main}${more ? `<button class="btn ghost xs-more" data-x="showmore">Show more</button>` : ""}</main><aside class="xs-side">${mixBox()}${voiceBox()}
-        <section class="card small"><b>Always true here.</b> No investment advice, no invented events, and every figure comes from the sources under the post. They're written with AI, so read the source before you post.<br><br><a href="#/x/formats">Format library</a></section></aside></div>`;
+      <div class="xs">${nav}<div class="xs-feed">${main}${more ? `<button class="btn ghost xs-more" data-x="showmore">Show more</button>` : ""}</div><div class="xs-right"><div class="xs-do">${askBox()}${moreBox()}</div><aside class="xs-side">${mixBox()}${voiceBox()}
+        <section class="card small"><b>Always true here.</b> No investment advice, no invented events, and every figure comes from the sources under the post. They're written with AI, so read the source before you post.<br><br><a href="#/x/formats">Format library</a></section></aside></div></div>`;
   }
   function postedList() {
     const f = Object.entries(X.data.flags || {}).filter(([, v]) => v.posted).sort((a, b) => (b[1].pd || "").localeCompare(a[1].pd || ""));
@@ -393,6 +394,7 @@ export function createStudio(ctx) {
     open.forEach((d) => { if (!d.contains(e.target) || (t && t.closest(".xm-l"))) d.open = false; });
     if (!t || t.disabled) return; e.preventDefault(); act(t);
   });
+  document.addEventListener("toggle", (e) => { const k = e.target.dataset?.box; if (k) X.boxes[k] = e.target.open; }, true);
   document.addEventListener("submit", (e) => { if (e.target.id === "pinForm") { e.preventDefault(); tryPin(); } });
   document.addEventListener("input", (e) => {
     const t = e.target;
