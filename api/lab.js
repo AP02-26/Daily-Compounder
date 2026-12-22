@@ -10,6 +10,8 @@ async function gem(model, body, ms = 200000) {
   return { status: r.status, ms: Date.now() - t, error: d.error ? { message: cut(d.error.message, 500), details: cut(JSON.stringify(d.error.details || ""), 900) } : undefined, text: (d.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join(""), finish: d.candidates?.[0]?.finishReason, grounding: d.candidates?.[0]?.groundingMetadata, urlc: d.candidates?.[0]?.urlContextMetadata, usage: d.usageMetadata };
 }
 import { wikiPage, wikiSearch, sentences, gather, newsFor, readPage } from "../lib/research.mjs";
+import { findPhotos, choosePhotos } from "../lib/photos.mjs";
+import { makeUsage } from "../lib/llm.mjs";
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (process.env.VERCEL_ENV !== "preview" && !process.env.LAB_LOCAL) return res.status(404).json({ error: "not found" });
@@ -54,12 +56,19 @@ export default async function handler(req, res) {
     }
     if (t === "facts") { // sentences from one or more articles that match a pattern
       const out = {};
-      await Promise.all((q.get("p") || "").split("|").map(async (one) => { const [title, re] = one.split("~"); const pg = await wikiPage(title); if (!pg) { out[title] = null; return; } const rx = new RegExp(re || "\\d", "i"); out[pg.title] = sentences(pg.text).filter((x) => rx.test(x.s)).slice(0, Number(q.get("n") || 12)).map((x) => cut(x.s, 420)); }));
+      await Promise.all((q.get("p") || "").split(";;").map(async (one) => { const [title, re] = one.split("~"); const pg = await wikiPage(title); if (!pg) { out[title] = null; return; } const rx = new RegExp(re || "\\d", "i"); out[pg.title] = sentences(pg.text).filter((x) => rx.test(x.s)).slice(0, Number(q.get("n") || 12)).map((x) => cut(x.s, 420)); }));
       return res.status(200).json(out);
     }
     if (t === "wsearch") return res.status(200).json(Object.fromEntries(await Promise.all((q.get("p") || "").split("|").map(async (x) => [x, await wikiSearch(x, 4)]))));
     if (t === "news") return res.status(200).json(await newsFor(q.get("p"), { n: 12, when: q.get("w") || "1y" }));
     if (t === "gather") return res.status(200).json(await gather({ title: q.get("p"), angle: q.get("a") || "", wiki: (q.get("w") || "").split("|").filter(Boolean), news: q.get("nq") || "" }).then((g) => ({ lines: g.lines, sources: g.sources })));
+    if (t === "photos") {
+      const list = await findPhotos((q.get("p") || "").split("|"), { max: 6 });
+      if (!q.get("pick")) return res.status(200).json(list);
+      const usage = makeUsage(); const s0 = Date.now();
+      const picked = await choosePhotos([{ key: "P1", about: q.get("about") || q.get("p"), shows: q.get("shows") || "", cands: list }], { usage, deadline: Date.now() + 60000, log: (m) => list.push(m) });
+      return res.status(200).json({ ms: Date.now() - s0, list, picked, usage: usage.counts });
+    }
     if (t === "yt") {
       const parts = [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${q.get("v")}` }, video_metadata: { ...(q.get("s") ? { start_offset: `${q.get("s")}s` } : {}), ...(q.get("e") ? { end_offset: `${q.get("e")}s` } : {}), fps: Number(q.get("fps") || 0.2) } }, { text: q.get("p") || "Transcribe the most interesting 45-90 seconds of this clip word for word with start and end timestamps (measured from the beginning of the full video), say who is speaking, and explain in one sentence why it is interesting. Reply as JSON {start, end, speaker, words, why}." }];
       return res.status(200).json(await gem(q.get("m"), { contents: [{ role: "user", parts }], generationConfig: { maxOutputTokens: 4000, temperature: 0.3, mediaResolution: "MEDIA_RESOLUTION_LOW" } }, 240000));
