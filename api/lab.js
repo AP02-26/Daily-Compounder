@@ -1,7 +1,7 @@
 // Preview-only test bench (never merged to main). Answers only on preview deployments, which are behind Vercel login.
 const G = "https://generativelanguage.googleapis.com/v1beta";
 const UA = "DailyCompounder/1.0 (https://dailycompounder.vercel.app; personal study site)";
-const HOSTS = /^(?:[a-z]+\.)?(?:wikipedia\.org|wikimedia\.org|wikidata\.org|openverse\.org|openverse\.engineering|worldbank\.org|youtube\.com|finance\.yahoo\.com|news\.google\.com)$/;
+const HOSTS = /^(?:[a-z]+\.)?(?:wikipedia\.org|wikimedia\.org|wikidata\.org|openverse\.org|openverse\.engineering|worldbank\.org|youtube\.com|finance\.yahoo\.com|news\.google\.com|bing\.com)$/;
 const cut = (s, n) => String(s || "").slice(0, n);
 async function gem(model, body, ms = 200000) {
   const t = Date.now();
@@ -31,6 +31,11 @@ export default async function handler(req, res) {
       const b = await r.text(); const from = Number(q.get("from") || 0), n = Number(q.get("n") || 6000);
       if (q.get("re")) return res.status(200).json({ status: r.status, ms: Date.now() - s, len: b.length, m: [...b.matchAll(new RegExp(q.get("re"), "g"))].slice(0, 60).map((m) => m[1] ?? m[0]) });
       return res.status(200).json({ status: r.status, ms: Date.now() - s, type: r.headers.get("content-type"), len: b.length, body: b.slice(from, from + n) });
+    }
+    if (t === "ping") { // which models answer on the free tier
+      const out = {};
+      await Promise.all((q.get("m") || "").split(",").map(async (m) => { const r = await gem(m, { contents: [{ role: "user", parts: [{ text: "Reply with the single word ok." }] }], generationConfig: { maxOutputTokens: 200 } }, 60000).catch((e) => ({ status: 0, error: { message: String(e.message) } })); out[m] = `${r.status} ${r.ms}ms ${r.error ? cut(r.error.message, 160) + " " + cut(r.error.details, 300) : cut(r.text, 40)}`; }));
+      return res.status(200).json(out);
     }
     if (t === "yt") {
       const parts = [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${q.get("v")}` }, video_metadata: { ...(q.get("s") ? { start_offset: `${q.get("s")}s` } : {}), ...(q.get("e") ? { end_offset: `${q.get("e")}s` } : {}), fps: Number(q.get("fps") || 0.2) } }, { text: q.get("p") || "Transcribe the most interesting 45-90 seconds of this clip word for word with start and end timestamps (measured from the beginning of the full video), say who is speaking, and explain in one sentence why it is interesting. Reply as JSON {start, end, speaker, words, why}." }];
