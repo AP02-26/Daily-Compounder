@@ -430,4 +430,4 @@ select.chip{cursor:pointer;font:inherit;font-size:12.5px}
 /* phones: long code blocks and long deal amounts must never widen the page */
 .grid>*,.card,.step>*{min-width:0}
 .prose pre{max-width:100%}
-@media (max-width:600px){.tbl th,.tbl td{padding-left:5px;padding-right:5px}.tbl td.num{white-space:normal;overflow-wrap:anywhere}.tbl td{overflow-wrap:break-word}#dealRows{overflow-x:auto}}
+@media (max-width:600px){.tbl th,.tbl td{padding-left:5px;padding-right:5px}.tbl td.num{white-space:normal;overflow-wrap:normal;font-size:11.5px}.tbl td{overflow-wrap:break-word}#dealRows{overflow-x:auto}}
