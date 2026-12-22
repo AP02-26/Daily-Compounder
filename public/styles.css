@@ -427,3 +427,7 @@ select.chip{cursor:pointer;font:inherit;font-size:12.5px}
 .lk-box.shake{animation:lkshake .4s} @keyframes lkshake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
 @media (max-width:760px){.lk-grid{grid-template-columns:1fr}.lk-front{padding-top:46px}.lk-box{padding:26px 20px}}
 @media (prefers-reduced-motion:reduce){.lk-box.shake{animation:none}}
+/* phones: long code blocks and long deal amounts must never widen the page */
+.grid>*,.card,.step>*{min-width:0}
+.prose pre{max-width:100%}
+@media (max-width:600px){.tbl th,.tbl td{padding-left:5px;padding-right:5px}.tbl td.num{white-space:normal;overflow-wrap:anywhere}.tbl td{overflow-wrap:break-word}#dealRows{overflow-x:auto}}
