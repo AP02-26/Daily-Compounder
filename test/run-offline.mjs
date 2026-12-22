@@ -314,7 +314,7 @@ check("advice wording is flagged", adviceFlags("This stock is undervalued, buy t
 // 12. Basic mode (no storage) still works
 delete globalThis.__DC_MEMSTORE;
 r = await call(editionApi, "/api/edition");
-check("basic mode (no Blob) builds on request on Flash-Lite", r.code === 200 && r.json._meta.storage === "none" && r.json.business.length >= 5 && r.json.models.some((m) => /lite/.test(m)), `${r.json.models?.join(", ")}, ${r.json.xstudio.posts.length} drafts`);
+check("basic mode (no Blob) builds on request on Flash-Lite", r.code === 200 && r.json._meta.storage === "none" && r.json.business.length >= 5 && r.json.models.some((m) => /lite/.test(m)), r.json.models?.join(", "));
 
 // 13. Optional paid model (e.g. Gemini 4 Neon) for the morning edition only, on its own billed key.
 sim.gemini = "ok"; sim.keys = [];
