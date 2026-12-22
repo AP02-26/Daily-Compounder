@@ -124,11 +124,15 @@ function fakeGemini(body, model) {
   const all = ids(p);
   let json;
   if (props.posts) { json = fakeX(p); (sim.xPrompts ||= []).push(p); }
+  else if (/sections of today's edition are too short/.test(p)) {
+    json = {}; sim.topUps = (sim.topUps || 0) + 1;
+    for (const [k, c] of [["business", "b"], ["global", "g"], ["vc", "v"], ["pe", "e"]]) if (props[k]) json[k] = sim.gemini === "lazy-twice" ? [] : all.filter((i) => i[0] === c).slice(0, 10).map((id) => item(p, id, k === "vc" || k === "pe" ? { kind: "Trend" } : {}));
+  }
   else if (props.brief || /business = b\*/.test(p)) {
     const b = all.filter((i) => i[0] === "b"), pol = all.filter((i) => i[0] === "p"), g = all.filter((i) => i[0] === "g");
     json = {
       brief: [pol[0], all.find((i) => i[0] === "b"), g[0]].filter(Boolean).map((id, k) => ({ id, headline: titleFor(p, id), sowhat: ["Loans won't get cheaper yet, but the door to a cut is open; banks and NBFCs react first.", "Better margins for steelmakers, higher input costs for carmakers and builders.", "Lower US rates tend to pull foreign money into markets like India."][k], tag: ["Policy", "Companies", "Global"][k], analysis: props.brief?.items?.properties?.analysis ? "The decision keeps borrowing costs steady for now. The signal matters more than the hold: a cut becomes possible if inflation stays low, which would help rate-sensitive sectors first. Watch bank deposit and lending rates over the next two quarters." : undefined })),
-      business: b.slice(0, 10).map((id) => item(p, id)),
+      business: b.slice(0, /^lazy/.test(sim.gemini) ? 3 : 10).map((id) => item(p, id)),
       policy: pol.filter((id) => !/rally/i.test(titleFor(p, id))).slice(0, 5).map((id, k) => item(p, id, { impact: [5, 4, 4, 3, 3][k], scope: ["Nationwide", "Nationwide", "Sector", "Sector", "Sector"][k], sector: ["Banking", "", "Capital markets", "Insurance, EV", "Electronics"][k] })),
       global: g.slice(0, 5).map((id) => item(p, id)),
       caseOfDay: props.caseOfDay ? { id: b[0], type: "Pricing", title: "Can carmakers pass on the steel bill?", prompt: "Your client makes small cars. Steel prices have risen for three months in a row. Should it raise prices, and by how much?", clarify: ["How much of a car's cost is steel?", "Have rivals raised prices?", "Are supply contracts fixed?"], structure: ["Size of the hit: steel cost per car", "Customers: how sensitive are buyers of small cars", "Rivals: who moves first", "Other options: lighter design, longer contracts"], answer: "Raise a little on the models with waiting lists and hold on the entry model. It depends on whether rivals follow." } : undefined,

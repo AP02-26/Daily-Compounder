@@ -72,6 +72,17 @@ check("brief analysis carried over", ed2.brief.some((b) => b.analysis));
 r = await call(editionApi, "/api/edition?poll=1");
 check("poll endpoint never cached", r.headers["Cache-Control"] === "no-store");
 
+// 4b. A model that returns 3 business stories when asked for 10.
+for (const kind of ["lazy", "lazy-twice"]) {
+  sim.gemini = kind; sim.topUps = 0;
+  const lz = await buildEdition({ mode: "news", prev: null, deadline: Date.now() + 200000 });
+  check(`short news answer (${kind}): business is topped up`, lz.business.length >= 8 && new Set(lz.business.map((x) => x.link)).size === lz.business.length && sim.topUps === 1, `${lz.business.length} stories, ${sim.topUps} extra call`);
+  sim.topUps = 0;
+  const lz2 = await buildEdition({ mode: "news", prev: ed2, deadline: Date.now() + 200000 });
+  check(`short news answer (${kind}): stories written earlier today are kept`, lz2.business.length >= 7 && lz2.business.filter((x) => x.ai).length >= 5, `${lz2.business.length} stories, ${sim.topUps} extra call`);
+}
+sim.gemini = "ok";
+
 // 5. Flash daily quota exhausted: morning build falls back to Flash-Lite instead of failing.
 sim.gemini = "flash-quota"; sim.calls.length = 0;
 let e3 = await buildEdition({ mode: "deep", prev: null, deadline: Date.now() + 275000 });
