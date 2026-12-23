@@ -341,7 +341,7 @@ export function createStudio(ctx) {
   }
   async function sendMarks() {
     const marks = X.marks; if (!marks.length) return; X.marks = []; clearTimeout(X.markT);
-    try { const r = await api({ action: "marks", marks }); if (r.status !== "ok") throw new Error(r.status); if (r.learn) { X.data.learn = r.learn; const l = document.querySelector(".xlearn"); if (l && !l.contains(document.activeElement)) l.outerHTML = learnBox(); } if (!X.marks.length) { X.data.mix = r.mix; const b = document.querySelector(".xmix"); if (b) b.outerHTML = mixBox(); } }
+    try { const r = await api({ action: "marks", marks }); if (r.status !== "ok") throw new Error(r.status); if (r.learn) { X.data.learn = r.learn; side(); } if (!X.marks.length) { X.data.mix = r.mix; const b = document.querySelector(".xmix"); if (b) b.outerHTML = mixBox(); } }
     catch { if (!X.data?.locked) { X.marks = [...marks.filter((m) => !X.marks.some((n) => n.id === m.id)), ...X.marks]; toast("Couldn't save that yet. Trying again."); X.markT = setTimeout(sendMarks, 15000); } }
   }
   addEventListener("pagehide", () => { if (X.marks.length && Pass.get()) { fetch("/api/xstudio", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify({ action: "marks", marks: X.marks }) }).catch(() => {}); X.marks = []; } });
@@ -363,8 +363,9 @@ export function createStudio(ctx) {
       const r = await api({ action: "mine", id, type: p.type, title: p.title, topic: p.topic, before: partsOf(p), ...(asIs ? { asIs: true } : { text }) }, 110000); if (r.status !== "ok") throw new Error(r.status);
       X.data.learn = r.learn; X.data.mix = r.mix; if (!asIs) X.after[id] = { done: r.ch ? `You changed about ${pct(r.ch)} of it.${r.added.length ? ` New rule: ${r.added[0]}` : " The next drafts learn from it."}` : "That's the same as the draft. Noted." };
     } catch { if (!X.data?.locked) { X.after[id] = { ...a, busy: 0, paste: asIs ? 0 : 1, text }; toast("Couldn't save that. Try again."); } }
-    soft();
+    swapCard(id); side(); // only this card and the boxes next to it, so nothing jumps
   }
+  function side() { for (const [sel, draw] of [[".xlearn", learnBox], [".xmix", mixBox]]) { const e = document.querySelector(sel); if (e && !e.contains(document.activeElement)) e.outerHTML = draw(); } }
   async function importPage() {
     const t = document.getElementById("xPaste")?.value || ""; if (t.trim().length < 40) { toast("Paste your X page first."); return; }
     X.studying = true; X.learnMsg = ""; X.boxes.catch = true; X.paste = t; soft();
