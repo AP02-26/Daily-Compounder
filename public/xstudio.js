@@ -91,9 +91,9 @@ export function createStudio(ctx) {
   const flag = (id) => X.data?.flags?.[id] || {};
   const todays = () => X.data?.posts || [];
   const picks = () => (X.data?.picks || []).map((id) => (X.lib || []).find((p) => p.id === id)).filter(Boolean);
-  // Until today's posts are in, yesterday's unused ones stay in view. Good posts shouldn't vanish at 5:30 am.
+  // Until today's posts are in, yesterday's better unused ones stay in view. Good posts shouldn't vanish at 5:30 am.
   const THIN = 12, lastDay = () => (X.data?.days || [])[0];
-  const spare = () => { const y = lastDay(); return y && todays().length < THIN ? (X.days[y]?.posts || []).filter(live).sort((a, b) => (b.grade || 0) - (a.grade || 0)) : []; };
+  const spare = () => { const y = lastDay(); return y && todays().length < THIN ? (X.days[y]?.posts || []).filter((p) => live(p) && (p.asked || (p.grade || 0) > 9)).sort((a, b) => (b.grade || 0) - (a.grade || 0)) : []; };
   function fetchDay(day) { if (!day || X.days[day]) return; X.days[day] = { wait: 1 }; getJSON(`/api/xstudio?day=${day}`, 30000, { headers: headers() }).then((r) => { X.days[day] = r; soft(); }).catch(() => { X.days[day] = { posts: [] }; soft(); }); }
   const find = (id) => todays().find((p) => p.id === id) || (X.lib || []).find((p) => p.id === id) || X.saved.find((p) => p.id === id) || Object.values(X.days).flatMap((d) => d.posts || []).find((p) => p.id === id);
   const partsOf = (p) => X.edits[p.id]?.parts || p.parts;
@@ -109,7 +109,8 @@ export function createStudio(ctx) {
     // Best written ones first, never two of the same type in a row if it can be helped.
     m.sort((a, b) => (b.grade || 0) - (a.grade || 0));
     while (m.length) { const last = mixed.at(-1)?.type, i = Math.max(0, m.findIndex((p) => p.type !== last)); mixed.push(...m.splice(i, 1)); }
-    lib.forEach((p, i) => mixed.splice(Math.min(mixed.length, 1 + i * 5), 0, p));
+    const every = Math.max(2, Math.floor((mixed.length + lib.length) / (lib.length || 1)));
+    lib.forEach((p, i) => mixed.splice(Math.min(mixed.length, 1 + i * every), 0, p));
     const old = spare();
     if (mixed.length) out.push({ title: "Today", at: (X.data.runs || []).filter((r) => r.mode === "morning").at(-1)?.at, posts: mixed });
     if (old.length) out.push({ title: `Written ${fmtDate(lastDay(), { weekday: "long", year: undefined, month: undefined, day: undefined })}, not used yet`, posts: old });

@@ -213,6 +213,7 @@ globalThis.fetch = async (url, opts = {}) => {
     if (sim.gemini === "hang") return new Promise((_, rej) => opts.signal?.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "TimeoutError" }))));
     if (sim.gemini === "flash-quota" && !/lite/.test(model)) return new Response(JSON.stringify({ error: { code: 429, message: "Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, per day" } }), { status: 429 });
     if (sim.gemini === "rpm-once" && !sim._rpmHit) { sim._rpmHit = true; return new Response(JSON.stringify({ error: { code: 429, message: "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 5", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" }] }, { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "6s" }] } }), { status: 429 }); }
+    if (sim.judgeGone && /would a stranger stop at the first line/.test(String(opts.body)) && (sim.judgeGone === "all" || !/lite/.test(model))) return new Response(JSON.stringify({ error: { code: 429, message: "Quota exceeded: requests per day" } }), { status: 429 });
     if (sim.gemini === "all-quota") return new Response(JSON.stringify({ error: { code: 429, message: "Quota exceeded: requests per day" } }), { status: 429 });
     const body = JSON.parse(opts.body);
     const json = fakeGemini(body, model);
