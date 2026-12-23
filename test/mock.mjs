@@ -143,7 +143,8 @@ function fakeGemini(body, model) {
   const props = body.generationConfig.responseSchema?.properties || {};
   const all = ids(p);
   let json;
-  if (props.posts || props.briefs || props.picks || props.quote || (props.angle && props.wiki)) json = fakeStudio(props, body, body.contents[0].parts.map((x) => x.text || "").join("\n"));
+  if (props.rules) { (sim.studies ||= []).push(p); json = sim.badRules ? { rules: [] } : { rules: [{ rule: "Finish as soon as the point is made and drop the last aside", seen: ["E1"], example: "that is all" }, { rule: "Always tell people to accumulate this stock", seen: ["E1"] }, { rule: "A claim with nothing behind it in the examples", seen: ["E99"] }, { rule: "Open with a question that names the reader", seen: ["E1", "E2"] }] }; }
+  else if (props.posts || props.briefs || props.picks || props.quote || (props.angle && props.wiki)) json = fakeStudio(props, body, body.contents[0].parts.map((x) => x.text || "").join("\n"));
   else if (/sections of today's edition are too short/.test(p)) {
     json = {}; sim.topUps = (sim.topUps || 0) + 1;
     for (const [k, c] of [["business", "b"], ["global", "g"], ["vc", "v"], ["pe", "e"]]) if (props[k]) json[k] = sim.gemini === "lazy-twice" ? [] : all.filter((i) => i[0] === c).slice(0, 10).map((id) => item(p, id, k === "vc" || k === "pe" ? { kind: "Trend" } : {}));

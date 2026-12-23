@@ -5,6 +5,7 @@ import { drawArt, artRatio } from "./postart.js";
 import { xlen, LIMIT } from "./xlen.js";
 
 const TYPE = {
+  learn: ["Learning list", "Ideas from your five lists, a few every day. Each one comes back later with an angle you haven't used."],
   breakdown: ["How it works", "A business or system taken apart: why it works, what others lose, what happens next."],
   news: ["Behind the news", "One level below a headline from today."],
   concept: ["Concepts", "Finance, economics and strategy ideas with a small worked example."],
@@ -23,7 +24,7 @@ export function createStudio(ctx) {
   const { S, LS, esc, toast, getJSON, fmtTime, fmtDate, rerender } = ctx;
   const X = {
     data: null, lib: null, days: {}, error: null, timer: null, edit: null, open: new Set(), all: LS.get("xopenall", false), types: new Set(), steer: "", topic: "", img: LS.get("xaskimg", true),
-    asking: null, busy: {}, step: {}, photo: {}, boxes: {}, limit: 14, edits: loadEdits(), saved: loadSaved(), marks: [],
+    asking: null, after: {}, learnMsg: "", studying: false, paste: "", allRules: false, busy: {}, step: {}, photo: {}, boxes: {}, limit: 14, edits: loadEdits(), saved: loadSaved(), marks: [],
   };
   // Posts edited or saved in the previous version had a different shape.
   function loadEdits() { const e = LS.get("xedits", {}); return Object.fromEntries(Object.entries(e).filter(([, v]) => v).map(([k, v]) => [k, v.parts ? v : { parts: [v.text, ...(v.thread || [])].filter(Boolean), at: v.at || 0 }])); }
@@ -99,6 +100,10 @@ export function createStudio(ctx) {
   const partsOf = (p) => X.edits[p.id]?.parts || p.parts;
   const hooksOf = (p) => X.edits[p.id]?.hooks || p.hooks || [];
   const live = (p) => !flag(p.id).posted && !flag(p.id).skipped;
+  const listName = (id) => (X.data?.lists || []).find((l) => l.id === id)?.name || "";
+  const joined = (a) => (a || []).map((t) => t.trim()).join("\n~\n");
+  // The version he saw before he changed anything by hand (a rewrite he asked for counts as a draft).
+  const draftOf = (p) => X.edits[p.id]?.base || p.parts;
 
   // Today's feed: his own topics and new batches first, then this morning's posts with a few library ones mixed in.
   function sections() {
@@ -169,16 +174,18 @@ export function createStudio(ctx) {
     const src = (p.sources || []).filter((s) => s.url), facts = p.facts || [];
     return `<article class="xp ${f.posted ? "done" : ""} ${busy ? "busy" : ""}" id="post-${id}">
       <span class="xp-av">${esc(name[0].toUpperCase())}</span>
-      <div class="xp-m"><div class="xp-h"><b>${esc(name)}</b><span class="muted">${esc(handle)}</span><a class="xp-k k-${esc(p.type)}" href="#/x/${esc(p.type)}">${esc(TYPE[p.type]?.[0] || "Post")}</a>${p.today ? `<span class="xp-k now">Today's news</span>` : ""}${p.lib ? `<span class="xp-k lib" title="Written and fact-checked by hand">Library</span>` : ""}</div>
+      <div class="xp-m"><div class="xp-h"><b>${esc(name)}</b><span class="muted">${esc(handle)}</span><a class="xp-k k-${esc(p.type)}" href="#/x/${esc(p.type)}">${esc(TYPE[p.type]?.[0] || "Post")}</a>${p.list && listName(p.list) ? `<span class="xp-k lib">${esc(listName(p.list))}</span>` : ""}${p.today ? `<span class="xp-k now">Today's news</span>` : ""}${p.lib ? `<span class="xp-k lib" title="Written and fact-checked by hand">Library</span>` : ""}</div>
         ${body(parts[0], 0)}
         ${noImg ? "" : picture(p)}
         ${open ? parts.slice(1).map((t, i) => body(t, i + 1)).join("") : `<button class="xp-open" data-x="open" data-id="${id}">Show ${n === 2 ? "part 2" : `parts 2 to ${n}`}</button>`}
         ${notes.map((t) => `<div class="xnote">${esc(t)}</div>`).join("")}
         ${busy ? `<div class="xnote info"><span class="spin dark"></span> ${esc(busy)}</div>` : ""}
+        ${afterRow(p)}
         <div class="xp-a">${editing ? `<button class="btn" data-x="saveedit" data-id="${id}">Save</button><button class="btn ghost" data-x="canceledit" data-id="${id}">Cancel</button><button class="linkbtn" data-x="addpart" data-id="${id}">+ add a part</button>`
           : `<button class="btn" data-x="copy" data-id="${id}">${n > 1 ? `Copy part ${step + 1}` : "Copy"}</button><a class="btn ghost" target="_blank" rel="noopener" href="https://x.com/intent/post?text=${encodeURIComponent(parts[0])}">Open in X ↗</a>
           <button class="btn ghost ${f.posted ? "on" : ""}" data-x="${f.posted ? "unposted" : "posted"}" data-id="${id}">${f.posted ? "✓ Posted" : "Mark posted"}</button>
-          ${menu("Change it", `${Object.entries(REWORK).map(([k, l]) => `<button data-x="rework" data-how="${k}" data-id="${id}">${l}</button>`).join("")}<button data-x="edit" data-id="${id}">Edit it myself</button>${X.edits[p.id] ? `<button data-x="resetedit" data-id="${id}">Back to the original</button>` : ""}`)}
+          <button class="btn ghost" data-x="edit" data-id="${id}">✎ Edit</button>
+          ${menu("Change it", `${Object.entries(REWORK).map(([k, l]) => `<button data-x="rework" data-how="${k}" data-id="${id}">${l}</button>`).join("")}${X.edits[p.id] ? `<button data-x="resetedit" data-id="${id}">Back to the original</button>` : ""}`)}
           <button class="btn ghost" data-x="${saved ? "unsave" : "save"}" data-id="${id}" title="Keep it for another day">${saved ? "★ Saved" : "☆ Save"}</button>
           ${f.posted ? "" : menu("Not for me", Object.entries(REASONS).map(([k, l]) => `<button data-x="skip" data-why="${k}" data-id="${id}">${l}</button>`).join(""), "right")}`}</div>
         ${editing ? "" : `${hooks.length ? `<details class="xd"><summary>Other openings</summary>${hooks.map((h, i) => `<div class="xhook"><span>${esc(h)}</span><button class="linkbtn" data-x="hook" data-i="${i}" data-id="${id}">use this</button></div>`).join("")}</details>` : ""}
@@ -186,6 +193,13 @@ export function createStudio(ctx) {
       </div></article>`;
   }
   const feed = (list) => list.map(card).join("");
+  // Right after "Mark posted": what did he really post? That is what the next drafts learn from.
+  function afterRow(p) {
+    const a = X.after[p.id], id = esc(p.id); if (!a || !X.data?.learn) return "";
+    if (a.done) return `<div class="xafter ok">✓ ${esc(a.done)}</div>`;
+    if (a.paste) return `<div class="xafter"><b>Paste what you posted</b><textarea id="mine-${id}" rows="6" placeholder="Paste it here. For a thread, paste the parts one after another.">${esc(a.text || "")}</textarea><div class="xafter-b"><button class="btn" data-x="mine" data-id="${id}" ${a.busy ? "disabled" : ""}>${a.busy ? `<span class="spin"></span> Comparing` : "Learn from it"}</button><button class="linkbtn" data-x="aftercancel" data-id="${id}">Not now</button></div></div>`;
+    return `<div class="xafter"><span>Did you change it before posting?</span><div class="xafter-b"><button class="btn ghost" data-x="asis" data-id="${id}">No, posted as it was</button><button class="btn ghost" data-x="pastemine" data-id="${id}">Yes, paste my version</button></div></div>`;
+  }
 
   // ───────────── side boxes ─────────────
   function askBox() {
@@ -214,7 +228,27 @@ export function createStudio(ctx) {
       ${Object.entries(TYPE).map(([c, [l]]) => { const r = m.rows[c] || { posted: 0 }; return `<a class="mixrow" href="#/x/${c}"><span>${l}</span><i><b style="width:${(r.posted / max) * 100}%"></b></i><em>${r.posted}</em></a>`; }).join("")}
       ${m.total && due.length ? `<div class="small" style="margin-top:10px">Missing lately: <b>${due.map((c) => TYPE[c][0]).join(", ")}</b></div><button class="btn ghost" data-x="filldue" data-types="${due.join(",")}">Write some of these</button>` : `<div class="small muted" style="margin-top:10px">Tap <b>Mark posted</b> after posting. That topic won't come back for five months, and the next batch fills the gaps.</div>`}</section>`;
   }
-  const voiceBox = () => (X.data?.private ? `<section class="card"><details><summary class="xs-sum">Teach it your voice</summary><p class="small muted">Paste a few posts or messages you wrote, or rules like "never use the word moat". Private, used in every batch.</p><textarea id="xVoice" rows="7" maxlength="3000">${esc(X.data.voice || "")}</textarea><button class="btn" data-x="voice">Save</button></details></section>` : "");
+  const pct = (x) => `${Math.round(x * 100)}%`, myHandle = () => { const h = String(S.prefs.handle || LS.get("xhandle", "")).replace(/^@/, ""); return /^\w{1,15}$/.test(h) && !/^yourhandle$/i.test(h) ? h : LS.get("xhandle", ""); };
+  function learnBox() {
+    const L = X.data?.learn; if (!L) return "";
+    const on = L.rules.filter((r) => !r.off), off = L.rules.filter((r) => r.off), shown = X.allRules ? on : on.slice(0, 5), h = myHandle(), at = (x) => `https://x.com/${h ? h + x : "home"}`;
+    const rule = (r) => `<li class="${r.off ? "off" : ""}"><div>${esc(r.t)}<span class="small muted">${r.by === "him" ? "your rule" : `seen in ${r.n} post${r.n === 1 ? "" : "s"}`}</span></div><button class="linkbtn" data-x="rule" data-op="${r.by === "him" ? "remove" : r.off ? "on" : "off"}" data-rule="${esc(r.id)}" title="${r.off ? "Use this rule again" : "Stop using this rule"}">${r.off ? "turn on" : "✕"}</button></li>`;
+    const side = (t, parts) => `<div><b class="small">${t}</b><div class="xba-t">${esc(parts.join("\n\n"))}</div></div>`;
+    return `<section class="card xlearn"><div class="card-h"><h3>What it has learned from you</h3><span class="meta">${L.n} post${L.n === 1 ? "" : "s"}</span></div>
+      <p class="small">${L.n ? `In your last ${Math.min(5, L.n)} posts you changed about <b>${pct(L.recent ?? 0)}</b> of the draft${L.older != null ? ` (before that, ${pct(L.older)})` : ""}. The aim is to get that close to zero.` : "Nothing yet. Post something, then tell it what you changed."}</p>
+      ${X.learnMsg ? `<div class="xnote info">${esc(X.learnMsg)}</div>` : ""}
+      ${on.length ? `<ul class="xrules">${shown.map(rule).join("")}</ul>${on.length > 5 ? `<button class="linkbtn" data-x="allrules">${X.allRules ? "Show fewer" : `Show all ${on.length} rules`}</button>` : ""}` : ""}
+      <details class="xd" data-box="catch" ${X.boxes.catch || X.paste ? "open" : ""}><summary><b>Catch up from X</b></summary><ol class="small"><li>On a computer, open <a href="${at("")}" target="_blank" rel="noopener">your X page ↗</a> and scroll down a little.</li><li>Press Ctrl + A, then Ctrl + C (Cmd on a Mac).</li><li>Paste it here. It finds your posts, ticks them off, and learns from what you changed.</li></ol><textarea id="xPaste" rows="3" placeholder="Paste your whole X page here" ${X.studying ? "disabled" : ""}>${esc(X.paste.slice(0, 4000))}</textarea><button class="btn" data-x="import" ${X.studying ? "disabled" : ""}>${X.studying ? `<span class="spin"></span> Reading your posts` : "Learn from my posts"}</button><p class="small muted">For full threads, do the same with your <a href="${at("/with_replies")}" target="_blank" rel="noopener">Replies tab ↗</a>. X hides the later parts on the main page.</p></details>
+      ${L.pairs.length ? `<details class="xd" data-box="ba" ${X.boxes.ba ? "open" : ""}><summary><b>Before and after</b></summary>${L.pairs.map((p) => `<details class="xba"><summary>${esc(p.title)} <span class="small muted">${p.ch ? `${pct(p.ch)} changed` : "posted as it was"}</span></summary>${p.ch ? `<div class="xba-g">${side("Draft", p.before)}${side("What you posted", p.after)}</div>` : ""}</details>`).join("")}</details>` : ""}
+      <details class="xd" data-box="own" ${X.boxes.own ? "open" : ""}><summary><b>Add your own rule or writing</b></summary><div class="xadd"><input id="xRule" maxlength="200" placeholder="e.g. never use the word moat" /><button class="btn" data-x="addrule">Add</button></div>
+        ${off.length ? `<ul class="xrules">${off.map(rule).join("")}</ul>` : ""}<p class="small muted">Or paste a few things you wrote, so it hears how you sound. Private, used in every batch.</p><textarea id="xVoice" rows="5" maxlength="3000">${esc(X.data.voice || "")}</textarea><button class="btn ghost" data-x="voice">Save</button></details></section>`;
+  }
+  // The five lists: what's been covered, and a tap to have any of them written now.
+  function listsBox() {
+    const l = X.data?.lists || []; if (!l.length) return "";
+    return `<section class="card xlists"><p class="small muted">Eight of these are written every day, from all five lists. Nothing is ever finished: a topic comes back after about two weeks with a new angle. Tap one to have it written now (${X.data.asksLeft} left today).</p>${l.map((s) => { const done = s.topics.filter((t) => t.posted).length; return `<details data-box="l-${s.id}" ${X.boxes["l-" + s.id] ? "open" : ""}><summary><b>${esc(s.name)}</b><span class="xl-bar"><i style="width:${(done / s.topics.length) * 100}%"></i></span><em>${done} of ${s.topics.length} posted</em></summary><div class="chips">${s.topics.map((t) => `<button class="chip ${t.posted ? "on" : t.n ? "seen" : ""}" data-x="topic" data-key="l:${esc(t.id)}" data-name="${esc(t.name)}" title="${t.posted ? `Posted ${t.posted} time${t.posted > 1 ? "s" : ""}, last on ${fmtDate(t.last, { weekday: undefined, year: undefined, month: "short" })}` : t.n ? "Written, not posted yet" : "Not written yet"}" ${X.asking || !X.data.asksLeft ? "disabled" : ""}>${esc(t.name)}${t.posted > 1 ? ` ×${t.posted}` : ""}</button>`).join("")}</div></details>`; }).join("")}</section>`;
+  }
+  const voiceBox = () => (X.data?.learn ? "" : (X.data?.private ? `<section class="card"><details><summary class="xs-sum">Teach it your voice</summary><p class="small muted">Paste a few posts or messages you wrote, or rules like "never use the word moat". Private, used in every batch.</p><textarea id="xVoice" rows="7" maxlength="3000">${esc(X.data.voice || "")}</textarea><button class="btn" data-x="voice">Save</button></details></section>` : ""));
 
   // ───────────── the lock ─────────────
   // Placeholder cards only. The real posts aren't on this page until the code is accepted.
@@ -270,10 +304,10 @@ export function createStudio(ctx) {
       main = `<div class="chips">${days.map((x) => `<a class="chip ${x === day ? "on" : ""}" href="#/x/day/${x}">${fmtDate(x, { weekday: "short", year: undefined, month: "short" })}</a>`).join("")}</div>` + (!d || d.wait ? `<div class="loading">Loading…</div>` : d.posts?.length ? paged(d.posts) : `<div class="empty">Nothing saved from that day.</div>`);
     } else {
       const seen = new Set(), l = [...all, ...lib].filter((p) => p.type === tab && !seen.has(p.id) && seen.add(p.id));
-      main = `<p class="xs-intro"><b>${TYPE[tab][0]}.</b> ${TYPE[tab][1]}</p>` + (l.length ? paged(l.sort((a, b) => (live(b) ? 1 : 0) - (live(a) ? 1 : 0))) : `<div class="empty">None right now. Pick this type under <b>Want more?</b> and write 12 more.</div>`);
+      main = `<p class="xs-intro"><b>${TYPE[tab][0]}.</b> ${TYPE[tab][1]}</p>` + (tab === "learn" ? listsBox() : "") + (l.length ? paged(l.sort((a, b) => (live(b) ? 1 : 0) - (live(a) ? 1 : 0))) : `<div class="empty">None right now. Pick this type under <b>Want more?</b> and write 12 more.</div>`);
     }
     return `<div class="xs-top"><div><h2 class="section-title">X Studio</h2><p class="section-sub">Finished posts. Copy, attach the picture, post.</p></div><div class="xs-top-b"><button class="btn ghost" data-x="all">${X.all ? "Close threads" : "Open threads"}</button>${X.data.private ? `<button class="btn ghost" data-x="lock">🔒 Lock</button>` : ""}</div></div>
-      <div class="xs">${nav}<div class="xs-feed">${main}${more ? `<button class="btn ghost xs-more" data-x="showmore">Show more</button>` : ""}</div><div class="xs-right"><div class="xs-do">${askBox()}${moreBox()}</div><aside class="xs-side">${mixBox()}${voiceBox()}
+      <div class="xs">${nav}<div class="xs-feed">${main}${more ? `<button class="btn ghost xs-more" data-x="showmore">Show more</button>` : ""}</div><div class="xs-right"><div class="xs-do">${askBox()}${moreBox()}</div><aside class="xs-side">${learnBox()}${mixBox()}${voiceBox()}
         <section class="card small"><b>Always true here.</b> No investment advice, no invented events, and every figure comes from the sources under the post. They're written with AI, so read the source before you post.<br><br><a href="#/x/formats">Format library</a></section></aside></div></div>`;
   }
   function postedList() {
@@ -299,13 +333,15 @@ export function createStudio(ctx) {
   function mark(id, action, why) {
     const p = find(id), f = (X.data.flags[id] = { ...(X.data.flags[id] || {}) }), m = X.data.mix?.rows?.[p?.type || f.k];
     if (action === "posted") { if (!f.posted && m) { m.posted++; X.data.mix.total++; } f.posted = 1; delete f.skipped; } else if (action === "unposted") { if (f.posted && m && m.posted) { m.posted--; X.data.mix.total--; } delete f.posted; } else if (action === "skip") f.skipped = 1; else delete f.skipped;
-    X.marks = X.marks.filter((x) => x.id !== id); X.marks.push({ id, action, ...(why ? { why } : {}), ...(p ? { title: p.title, type: p.type, topic: p.topic } : {}) });
+    const mine = action === "posted" && p && joined(partsOf(p)) !== joined(draftOf(p)) ? { before: draftOf(p), after: partsOf(p) } : null;
+    if (action === "posted" && p && !p.old) X.after[id] = mine ? { done: "Noted what you changed. The next drafts learn from it." } : { ask: 1 }; else delete X.after[id];
+    X.marks = X.marks.filter((x) => x.id !== id); X.marks.push({ id, action, ...(why ? { why } : {}), ...(p ? { title: p.title, type: p.type, topic: p.topic } : {}), ...(mine || {}) });
     clearTimeout(X.markT); X.markT = setTimeout(sendMarks, 2500);
     swapCard(id); const b = document.querySelector(".xmix"); if (b) b.outerHTML = mixBox();
   }
   async function sendMarks() {
     const marks = X.marks; if (!marks.length) return; X.marks = []; clearTimeout(X.markT);
-    try { const r = await api({ action: "marks", marks }); if (r.status !== "ok") throw new Error(r.status); if (!X.marks.length) { X.data.mix = r.mix; const b = document.querySelector(".xmix"); if (b) b.outerHTML = mixBox(); } }
+    try { const r = await api({ action: "marks", marks }); if (r.status !== "ok") throw new Error(r.status); if (r.learn) { X.data.learn = r.learn; side(); } if (!X.marks.length) { X.data.mix = r.mix; const b = document.querySelector(".xmix"); if (b) b.outerHTML = mixBox(); } }
     catch { if (!X.data?.locked) { X.marks = [...marks.filter((m) => !X.marks.some((n) => n.id === m.id)), ...X.marks]; toast("Couldn't save that yet. Trying again."); X.markT = setTimeout(sendMarks, 15000); } }
   }
   addEventListener("pagehide", () => { if (X.marks.length && Pass.get()) { fetch("/api/xstudio", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...headers() }, body: JSON.stringify({ action: "marks", marks: X.marks }) }).catch(() => {}); X.marks = []; } });
@@ -318,16 +354,44 @@ export function createStudio(ctx) {
       toast({ limit: `That's all ${r.limit} for today. They reset at 5:30 am.`, "too-soon": "Just finished one. Try again in a minute.", "no-storage": "This needs storage connected.", "no-ai": "No free AI key is set.", waiting: "The free AI allowance is used up. It resets at 1:30 pm." }[r.status] || "Couldn't start: " + (r.error || r.status), 4500);
     } catch (e) { toast(/401/.test(e.message) ? "Locked. Enter the code again." : "Couldn't reach the server.", 4000); }
   }
-  async function ask() {
-    const t = document.getElementById("xTopic")?.value.trim() || ""; X.topic = t;
+  // His own version of a post he has just marked as posted.
+  async function sendMine(id, asIs) {
+    const p = find(id), a = X.after[id]; if (!p || !a || a.busy) return;
+    const text = asIs ? "" : (document.getElementById("mine-" + id)?.value || "").trim(); if (!asIs && text.length < 15) { toast("Paste the post first."); return; }
+    if (asIs) X.after[id] = { done: "Good to know. That one was right already." }; else Object.assign(a, { busy: 1, text }); swapCard(id);
+    try {
+      const r = await api({ action: "mine", id, type: p.type, title: p.title, topic: p.topic, before: partsOf(p), ...(asIs ? { asIs: true } : { text }) }, 110000); if (r.status !== "ok") throw new Error(r.status);
+      X.data.learn = r.learn; X.data.mix = r.mix; if (!asIs) X.after[id] = { done: r.ch ? `You changed about ${pct(r.ch)} of it.${r.added.length ? ` New rule: ${r.added[0]}` : " The next drafts learn from it."}` : "That's the same as the draft. Noted." };
+    } catch { if (!X.data?.locked) { X.after[id] = { ...a, busy: 0, paste: asIs ? 0 : 1, text }; toast("Couldn't save that. Try again."); } }
+    swapCard(id); side(); // only this card and the boxes next to it, so nothing jumps
+  }
+  function side() { for (const [sel, draw] of [[".xlearn", learnBox], [".xmix", mixBox]]) { const e = document.querySelector(sel); if (e && !e.contains(document.activeElement)) e.outerHTML = draw(); } }
+  async function importPage() {
+    const t = document.getElementById("xPaste")?.value || ""; if (t.trim().length < 40) { toast("Paste your X page first."); return; }
+    X.studying = true; X.learnMsg = ""; X.boxes.catch = true; X.paste = t; soft();
+    try {
+      const r = await api({ action: "import", text: t, handle: myHandle() }, 130000);
+      if (r.status === "ok") {
+        X.data.learn = r.learn; X.data.mix = r.mix; X.data.flags = { ...X.data.flags, ...r.flags }; X.paste = ""; if (r.me) LS.set("xhandle", r.me);
+        X.learnMsg = `Read ${r.posts} post${r.posts === 1 ? "" : "s"}, found the draft behind ${r.matched}${r.marked ? ` and ticked off ${r.marked}` : ""}.${r.added.length ? ` New: ${r.added.join(" ")}` : r.fresh ? " The rules are up to date." : " Nothing new since last time."}`;
+      } else X.learnMsg = r.status === "empty" ? "Couldn't find any posts in that. Copy your whole X page with Ctrl + A, not just one post." : "That didn't work. Try again in a minute.";
+    } catch (e) { if (!X.data?.locked) X.learnMsg = "Couldn't reach the server. Your text is still here, so try again."; }
+    X.studying = false; soft();
+  }
+  async function rule(body) {
+    try { const r = await api({ action: "rule", ...body }); if (r.status !== "ok") { toast("Write it as an instruction, at least a few words."); return; } X.data.learn = r.learn; toast({ add: "Added. The next batch follows it.", off: "Off. It won't come back.", on: "On again.", remove: "Removed." }[body.op], 2500); soft(); }
+    catch { if (!X.data?.locked) toast("Couldn't save that."); }
+  }
+  async function ask(name = "", key = "") {
+    const t = name || document.getElementById("xTopic")?.value.trim() || ""; if (!name) X.topic = t;
     if (t.length < 4) { toast("Type a topic first."); document.getElementById("xTopic")?.focus(); return; }
     X.asking = Date.now(); soft();
     const tick = setInterval(() => { const e = document.querySelector("[data-ask]"); if (e) e.textContent = askStage(); }, 1000);
     try {
-      const r = await api({ action: "ask", topic: t, image: X.img }, 230000);
+      const r = await api({ action: "ask", topic: t, ...(key ? { key } : {}), image: X.img }, 230000);
       if (r.status === "ok") {
         const b = r.batch; X.data.posts = [...b.posts.map((p) => ({ ...p, at: b.at, mode: b.mode, batch: b.id })), ...X.data.posts]; X.data.runs = [{ id: b.id, at: b.at, mode: b.mode, n: b.posts.length, steer: b.steer }, ...(X.data.runs || [])]; X.data.batches = [b.id, ...(X.data.batches || [])]; X.data.asksLeft = Math.max(0, X.data.asksLeft - 1);
-        X.topic = ""; b.posts.forEach((p) => X.open.add(p.id)); toast("Written. It's at the top of Today.", 3500); X.asking = null;
+        if (!key) X.topic = ""; b.posts.forEach((p) => X.open.add(p.id)); toast("Written. It's at the top of Today.", 3500); X.asking = null;
         if (location.hash !== "#/x") location.hash = "#/x"; else await rerender(); setTimeout(() => goTo(b.posts[0].id), 250);
       } else toast({ limit: `That's all ${r.limit} for today. They reset at 5:30 am.`, empty: "Type a topic first.", "no-ai": "No free AI key is set." }[r.status] || r.error || "That didn't work. Try again.", 6000);
     } catch (e) { if (!X.data?.locked) toast(/timed? ?out|abort/i.test(e.message) ? "It's taking long. It may still finish: reload in a minute." : "Couldn't reach the server. Try again.", 5000); }
@@ -339,7 +403,7 @@ export function createStudio(ctx) {
     try {
       const r = await api({ action: "rework", how, post: { type: p.type, title: p.title, parts: partsOf(p), facts: p.facts?.length ? p.facts : [] } }, 150000);
       delete X.busy[id];
-      if (r.status === "ok") { keepEdit(id, { parts: r.parts, hooks: r.hooks?.length ? r.hooks : hooksOf(p) }); X.open.add(id); X.step[id] = 0; toast(r.flags?.length ? `Rewritten. Check: ${r.flags[0]}` : "Rewritten. The original is under Change it.", 4000); }
+      if (r.status === "ok") { keepEdit(id, { parts: r.parts, base: r.parts, hooks: r.hooks?.length ? r.hooks : hooksOf(p) }); X.open.add(id); X.step[id] = 0; toast(r.flags?.length ? `Rewritten. Check: ${r.flags[0]}` : "Rewritten. The original is under Change it.", 4000); }
       else toast(r.status === "limit" ? "That's enough rewrites for today." : r.error || "That didn't work.", 4500);
     } catch { delete X.busy[id]; if (!X.data?.locked) toast("Couldn't reach the server."); }
     swapCard(id);
@@ -376,11 +440,20 @@ export function createStudio(ctx) {
     else if (a === "refresh") refresh();
     else if (a === "filldue") refresh(t.dataset.types.split(","));
     else if (a === "ask") ask();
+    else if (a === "topic") { if (!X.asking) { toast(`Writing about ${t.dataset.name}. About a minute.`, 3500); ask(t.dataset.name, t.dataset.key); } }
+    else if (a === "import") importPage();
+    else if (a === "allrules") { X.allRules = !X.allRules; soft(); }
+    else if (a === "rule") rule({ op: t.dataset.op, id: t.dataset.rule });
+    else if (a === "addrule") { const v = document.getElementById("xRule")?.value.trim() || ""; X.boxes.own = true; if (v) rule({ op: "add", text: v }); }
     else if (a === "fmt") { viewFormats.filter = t.dataset.f; rerender(); }
     else if (a === "voice") api({ action: "voice", text: document.getElementById("xVoice").value }).then(() => { X.data.voice = document.getElementById("xVoice")?.value ?? X.data.voice; toast("Saved. The next batch will use it.", 2500); }).catch(() => toast("Couldn't save that."));
     else if (["posted", "unposted", "skip", "unskip"].includes(a)) { if (a === "posted") X.step[id] = 0; mark(id, a, t.dataset.why); }
     else if (!p) return;
     else if (a === "open") { X.open.add(id); swapCard(id); }
+    else if (a === "asis") sendMine(id, true);
+    else if (a === "mine") sendMine(id, false);
+    else if (a === "pastemine") { X.after[id] = { paste: 1 }; swapCard(id); document.getElementById("mine-" + id)?.focus(); }
+    else if (a === "aftercancel") { delete X.after[id]; swapCard(id); }
     else if (a === "copy") { const parts = partsOf(p), i = (X.step[id] || 0) % parts.length; if (parts.length > 1) X.open.add(id); clip(parts[i], parts.length === 1 ? "Copied" : i + 1 < parts.length ? `Part ${i + 1} copied. Post it, then tap again for part ${i + 2}.` : "Last part copied"); X.step[id] = (i + 1) % parts.length; swapCard(id); }
     else if (a === "copy1") clip(partsOf(p)[Number(t.dataset.i)], `Part ${Number(t.dataset.i) + 1} copied`);
     else if (a === "credit") { const o = p.image.opts[(X.photo[id] || 0) % p.image.opts.length]; clip(`Photo: ${o.credit}`, "Credit copied. Add it as the image description or in a reply."); }
@@ -408,7 +481,7 @@ export function createStudio(ctx) {
   document.addEventListener("input", (e) => {
     const t = e.target;
     if (t.id === "pinInput") { t.value = t.value.replace(/\D/g, "").slice(0, 4); paintPin(); if (t.value.length === 4) tryPin(); }
-    else if (t.id === "xTopic") X.topic = t.value; else if (t.id === "xSteer") X.steer = t.value;
+    else if (t.id === "xTopic") X.topic = t.value; else if (t.id === "xPaste") X.paste = t.value; else if (t.id === "xSteer") X.steer = t.value;
     else if (t.matches?.("[data-part]")) { const c = t.parentElement.querySelector(".xc"); if (c) c.outerHTML = counter(t.value); }
   });
   document.addEventListener("change", (e) => { if (e.target.id === "xAskImg") { X.img = e.target.checked; LS.set("xaskimg", X.img); } });
