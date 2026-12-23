@@ -203,8 +203,8 @@ export function createStudio(ctx) {
     return `<details class="card xmore" ${wide() || X.types.size || X.steer || X.boxes.more ? "open" : ""} data-box="more"><summary>↻ Want more?</summary><div class="chips">${Object.entries(TYPE).map(([k, [l]]) => `<button class="chip ${X.types.has(k) ? "on" : ""}" data-x="type" data-t="${k}">${l}</button>`).join("")}</div>
       ${d.private ? `<input id="xSteer" maxlength="160" value="${esc(X.steer)}" placeholder="Optional: lean towards, e.g. pricing" />` : ""}
       <button class="btn big" data-x="refresh" ${left && !d.waiting ? "" : "disabled"}>↻ Write 12 more</button>
-      <div class="small muted">${X.types.size ? "Only the types you picked." : "Pick types, or leave it and it fills the gaps in what you've posted."} ${left} of ${d.refreshPerDay} left today.${d.waiting ? "" : d.step > 0 && d.step < d.steps ? " More of today's posts are still on their way." : ""}</div>
-      ${d.waiting ? `<div class="xnote">The free AI allowance is used up for now. It resets at 1:30 pm${d.step < d.steps ? ", and the rest of today's posts are written then" : ""}. The library and everything already here still work.</div>` : ""}
+      <div class="small muted">${X.types.size ? "Only the types you picked." : "Pick types, or leave it and it fills the gaps in what you've posted."} ${left} of ${d.refreshPerDay} left today.${d.waiting || (d.held && d.late) ? "" : d.step > 0 && d.step < d.steps ? " More of today's posts are still on their way." : ""}</div>
+      ${d.waiting ? `<div class="xnote">The free AI allowance is used up for now. It resets at 1:30 pm${d.late ? " tomorrow" : d.step < d.steps ? ", and the rest of today's posts are written then" : ""}. The library and everything already here still work.</div>` : ""}
       ${d.lastError ? `<div class="xnote">${esc(d.lastError)}</div>` : ""}</details>`;
   }
   function mixBox() {

@@ -205,7 +205,8 @@ globalThis.fetch = async (url, opts = {}) => {
     return new Response(JSON.stringify(quote(sym, p, pr)));
   }
   if (url.includes("generativelanguage.googleapis.com")) {
-    if (url.includes("/models?")) return new Response(JSON.stringify({ models: ["gemini-helium", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.9-flash-preview", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash-image"].map((n) => ({ name: "models/" + n, supportedGenerationMethods: ["generateContent"] })) }));
+    if (url.includes("/models?") && sim.list === "down") return new Response("busy", { status: 503 });
+    if (url.includes("/models?")) return new Response(JSON.stringify({ models: [...(sim.list === "renamed" ? ["gemini-9-flash"] : ["gemini-helium", "gemini-4-hydrogen"]), "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.9-flash-preview", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash-image"].map((n) => ({ name: "models/" + n, supportedGenerationMethods: ["generateContent"] })) }));
     const model = url.split("/models/")[1].split(":")[0];
     sim.calls.push(model);
     sim.keys = sim.keys || []; sim.keys.push((url.match(/key=([^&]+)/) || [])[1] + ":" + model);
