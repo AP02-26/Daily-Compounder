@@ -30,6 +30,9 @@
     },
     "api/afternoon.js": {
       "maxDuration": 300
+    },
+    "api/lab.js": {
+      "maxDuration": 300
     }
   },
   "crons": [
