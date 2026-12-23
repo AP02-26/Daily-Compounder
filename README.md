@@ -62,6 +62,8 @@ The first visit shows "Preparing today's edition…" for 2–4 minutes, then fil
 | News sources | `config/feeds.mjs` |
 | Editorial rules and analysis depth | `lib/prompts.mjs` |
 | X Studio: topic bank | `lib/xseeds.mjs` |
+| X Studio: the five learning lists (91 ideas, 3 angles each) | `lib/xlist.mjs` |
+| X Studio: learning from what he really posts | `lib/xlearn.mjs` |
 | X Studio: post types and how many of each | `lib/xplan.mjs` (`TYPES`, `MORNING`, `REFRESH`) |
 | X Studio: voice, banned phrases, quality checks | `lib/xwrite.mjs` |
 | X Studio: podcasts it listens to | `config/podcasts.mjs` |
@@ -83,7 +85,7 @@ The first visit shows "Preparing today's edition…" for 2–4 minutes, then fil
 ## Develop locally (optional, Node 20+)
 ```
 npm install
-npm test            # 164 end-to-end checks with simulated news + AI
+npm test            # 192 end-to-end checks with simulated news + AI
 npm run dev         # http://localhost:3000 with simulated data
 node test/dev-server.mjs --live   # real feeds + your GEMINI_API_KEY (basic mode without Blob)
 ```
@@ -91,6 +93,8 @@ node test/dev-server.mjs --live   # real feeds + your GEMINI_API_KEY (basic mode
 ## Notes
 - Summaries and drafts are AI-written from headlines and short publisher synopses, in its own words, and always link to the original.
 - **How an X post is made:** (1) facts first: Wikipedia, good blogs with an open search feed, the article itself, World Bank data; each fact keeps its source. (2) The best free model writes, with finished posts as the standard. (3) Code checks length, every sum, every figure, quotes, robotic phrasing and advice-like wording. (4) A second model reads each post as a stranger and scores it. (5) Weak ones are rewritten once, and whatever still fails is dropped. Flash-Lite never writes posts.
+- X Studio learns by comparing each draft with what he really posted. It gets his version when he edits a post on the page, answers "Did you change it before posting?", or copies his whole X page into "Catch up from X". The site never reads X by itself: X only allows that through its paid API. Rules need proof from a real edit, can be switched off, and live in private storage (`xstudio/learn.json`), not in this repo.
+- Eight posts a day come from the learning lists, at least one from each. An idea comes back after 9 days or more (14 if posted), with an angle that hasn't been used.
 - X Studio never gives investment advice, never writes about anyone's private life, and never invents things that happened to the author.
 - **Podcast clips:** YouTube's public feeds list new episodes; Gemini listens to one chapter and returns the exact seconds and words. Nothing is downloaded: the clip is recorded by hand from the link.
 - **Photos** come from Wikimedia Commons, Wikipedia articles and Flickr, only under licences that allow reuse; the credit line is shown under the post. The handwriting font (Kalam) is under the SIL Open Font License.
