@@ -2,10 +2,11 @@
 //                                 day's writing if it is due.   ?poll=1 -> progress only.   ?day=YYYY-MM-DD -> an earlier day
 // POST /api/xstudio            -> { action: "refresh", types?, steer? } | { action: "ask", topic, image } | { action: "rework", post, how, note? }
 //                                 | { action: "marks", marks: [...] } | { action: "voice", text } | { action: "unlock", pin } | { action: "morning" }
+//                                 | { action: "mine", id, before, text | asIs } | { action: "import", text, handle } | { action: "rule", op, id | text }
 // Uses the free Gemini key only. Locked: everything except "unlock" and "morning" needs a pass (see lib/lock.mjs).
 import { waitUntil } from "@vercel/functions";
 import { readJSON, storeMode, PATHS } from "../lib/store.mjs";
-import { readState, publicState, statusOf, dayPosts, startX, askX, reworkX, feedback, saveVoice, morningDue, running } from "../lib/xstudio.mjs";
+import { readState, publicState, statusOf, dayPosts, startX, askX, reworkX, feedback, saveVoice, mineX, importX, ruleX, studyX, morningDue, running } from "../lib/xstudio.mjs";
 import { lockOn, lockReady, passOK, unlock } from "../lib/lock.mjs";
 import { editionDay } from "../lib/day.mjs";
 import { TYPES, MORNING } from "../lib/xplan.mjs";
@@ -14,7 +15,7 @@ import { kick } from "../lib/kick.mjs";
 async function body(req) {
   if (req.body !== undefined) return typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
   let s = "";
-  for await (const c of req) { s += c; if (s.length > 40000) throw new Error("too large"); }
+  for await (const c of req) { s += c; if (s.length > 260000) throw new Error("too large"); }
   return s ? JSON.parse(s) : {};
 }
 const once = { day: "", at: 0 }; // this server already knows today's writing is finished
@@ -35,10 +36,18 @@ export default async function handler(req, res) {
         const steer = lockOn() ? String(b.steer || "").replace(/["\n\r]/g, " ").slice(0, 200).trim() : "";
         return res.status(200).json(await startX({ mode: "refresh", types: types?.length ? types : null, steer, waitUntil }));
       }
-      if (b.action === "ask") { const job = askX({ topic: b.topic, image: b.image !== false }); waitUntil(job); return res.status(200).json(await job); }
+      if (b.action === "ask") { const job = askX({ topic: b.topic, key: String(b.key || "").slice(0, 60), image: b.image !== false }); waitUntil(job); return res.status(200).json(await job); }
       if (b.action === "rework") return res.status(200).json(await reworkX(b));
       if (b.action === "voice") return lockOn() ? res.status(200).json(await saveVoice(b.text)) : res.status(403).json({ status: "needs-lock" });
-      return res.status(200).json(await feedback(b.marks || b));
+      // What he really posted. Only behind the lock, because it holds his drafts and habits.
+      if (["mine", "import", "rule"].includes(b.action)) {
+        if (!lockOn()) return res.status(403).json({ status: "needs-lock" });
+        const job = b.action === "mine" ? mineX(b) : b.action === "import" ? importX(b) : ruleX(b); waitUntil(job.catch(() => {}));
+        return res.status(200).json(await job);
+      }
+      const r = await feedback(b.marks || b);
+      if (r.study) waitUntil(studyX().catch(() => {}));
+      return res.status(200).json(r);
     }
     // Family members open other pages, which also ask this address. Once today's writing is done there is nothing to check for them.
     if (!ok && storeMode() === "blob" && once.day === editionDay() && Date.now() - once.at < 36e5) return res.status(200).json({ storage: storeMode(), locked: true, ready: lockReady() });
