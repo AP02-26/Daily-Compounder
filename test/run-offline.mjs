@@ -294,6 +294,16 @@ rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); check("another
     X.XRULES.patientHours = 0; await writeJSON(X.XPATHS.state, base); sim.top = "busy"; r2 = await startX({ mode: "morning", background: false }); check("late in the day a weaker model may write instead", r2.status === "built" && (await xst()).step === 2, r2.status);
     sim.top = null; X.XRULES.patientHours = hours; await writeJSON(X.XPATHS.state, { ...base, step: 3 });
     check("after the 1:30 pm reset the daily posts leave some allowance for the next morning", !X.lateRun("2026-12-23", new Date("2026-12-23T00:10:00Z")) && X.lateRun("2026-12-23", new Date("2026-12-23T08:10:00Z")) && !X.lateRun("2026-12-24", new Date("2026-12-24T07:30:00Z")));
+    { // a wait that starts after the reset ends with the day
+      const { pacificDay } = await import("../lib/llm.mjs"), held = { ...base, hold: pacificDay() }, next = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+      check("a wait never carries over to the next day's posts", !!X.rollover(held, X.editionToday()).hold && !X.rollover(held, next).hold);
+    }
+    { // Google renames its best models, or its list of models can't be read for a moment
+      const one = async (list) => { sim.list = list; const L = await import("../lib/llm.mjs?" + list), left = await L.topLeft(L.makeUsage(null), 12), spent = await L.topLeft({ ...L.makeUsage(null), counts: { "gemini-helium": 12, "gemini-4-hydrogen": 12 } }, 12); const r = await L.generateJSON({ tier: "deep", strong: true, top: true, wide: true, freeOnly: true, prompt: "x", schema: { properties: { angle: {}, wiki: {} } } }); sim.list = null; return { left, spent, model: r.model }; };
+      const a1 = await one("renamed"), a2 = await one("down");
+      check("if the best models are renamed, posts are still written, by the next best", a1.left && a1.spent && a1.model === "gemini-9-flash", JSON.stringify(a1));
+      check("if Google's list of models can't be read, the known names are used", a2.left && !a2.spent && a2.model === "gemini-helium", JSON.stringify(a2));
+    }
     const old = X.rollover({ ...X.emptyState(), day: "2026-12-23", step: 4, tries: { 3: 1 }, batches: [{ id: "a", n: 5 }, { id: "1223-j5yc6xk", n: 11 }] }, "2026-12-23"); check("a batch taken back is hidden and written again", old.step === 3 && old.batches.length === 1 && !old.tries[3] && X.rollover(old, "2026-12-23").step === 3);
   }
   sim.gemini = "ok"; await writeJSON(X.XPATHS.state, { ...(await xst()), step: 3, run: null, hold: null, usage: null }); const g = await call(afternoon, "/api/afternoon", { authorization: `Bearer ${process.env.CRON_SECRET || ""}` }); await settle(); const d = await xst(); check("the afternoon check finishes the day's posts", g.json.status === "started" && d.step === 4 && d.run.ok, JSON.stringify({ s: g.json.status, step: d.step }));
