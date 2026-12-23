@@ -83,7 +83,7 @@ The first visit shows "Preparing today's edition…" for 2–4 minutes, then fil
 ## Develop locally (optional, Node 20+)
 ```
 npm install
-npm test            # 160 end-to-end checks with simulated news + AI
+npm test            # 161 end-to-end checks with simulated news + AI
 npm run dev         # http://localhost:3000 with simulated data
 node test/dev-server.mjs --live   # real feeds + your GEMINI_API_KEY (basic mode without Blob)
 ```
