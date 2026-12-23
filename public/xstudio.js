@@ -54,6 +54,7 @@ export function createStudio(ctx) {
       X.data = d; X.error = null;
     } catch (e) { X.error = e.message; }
     if (!X.data?.locked && pending()) startPolling();
+    if (X.data && !X.data.locked && todays().length < THIN) fetchDay(lastDay());
     return X.data;
   }
   const pending = () => X.data?.writing || (X.data?.step > 0 && X.data.step < X.data.steps && !X.data.waiting);
@@ -90,6 +91,10 @@ export function createStudio(ctx) {
   const flag = (id) => X.data?.flags?.[id] || {};
   const todays = () => X.data?.posts || [];
   const picks = () => (X.data?.picks || []).map((id) => (X.lib || []).find((p) => p.id === id)).filter(Boolean);
+  // Until today's posts are in, yesterday's unused ones stay in view. Good posts shouldn't vanish at 5:30 am.
+  const THIN = 12, lastDay = () => (X.data?.days || [])[0];
+  const spare = () => { const y = lastDay(); return y && todays().length < THIN ? (X.days[y]?.posts || []).filter(live).sort((a, b) => (b.grade || 0) - (a.grade || 0)) : []; };
+  function fetchDay(day) { if (!day || X.days[day]) return; X.days[day] = { wait: 1 }; getJSON(`/api/xstudio?day=${day}`, 30000, { headers: headers() }).then((r) => { X.days[day] = r; soft(); }).catch(() => { X.days[day] = { posts: [] }; soft(); }); }
   const find = (id) => todays().find((p) => p.id === id) || (X.lib || []).find((p) => p.id === id) || X.saved.find((p) => p.id === id) || Object.values(X.days).flatMap((d) => d.posts || []).find((p) => p.id === id);
   const partsOf = (p) => X.edits[p.id]?.parts || p.parts;
   const hooksOf = (p) => X.edits[p.id]?.hooks || p.hooks || [];
@@ -105,12 +110,14 @@ export function createStudio(ctx) {
     m.sort((a, b) => (b.grade || 0) - (a.grade || 0));
     while (m.length) { const last = mixed.at(-1)?.type, i = Math.max(0, m.findIndex((p) => p.type !== last)); mixed.push(...m.splice(i, 1)); }
     lib.forEach((p, i) => mixed.splice(Math.min(mixed.length, 1 + i * 5), 0, p));
+    const old = spare();
     if (mixed.length) out.push({ title: "Today", at: (X.data.runs || []).filter((r) => r.mode === "morning").at(-1)?.at, posts: mixed });
+    if (old.length) out.push({ title: `Written ${fmtDate(lastDay(), { weekday: "long", year: undefined, month: undefined, day: undefined })}, not used yet`, posts: old });
     return out;
   }
   // One while it's fresh, one that lasts, one of a kind he hasn't posted lately.
   function three() {
-    const due = X.data?.mix?.due || [], all = [...todays(), ...picks()].filter(live), out = [];
+    const due = X.data?.mix?.due || [], all = [...todays(), ...picks(), ...spare()].filter(live), out = [];
     const take = (why, f, rank) => { const p = all.filter((x) => f(x) && !out.some((o) => o.p.id === x.id || o.p.type === x.type)).sort((a, b) => (rank ? rank(a) - rank(b) : 0) || (b.grade || 12) - (a.grade || 12))[0]; if (p) out.push({ why, p }); };
     take("While it's in the news", (p) => p.type === "news" || p.today);
     take("Works any day", (p) => ["breakdown", "concept"].includes(p.type), (p) => (p.lib ? 0 : 1));
@@ -242,7 +249,7 @@ export function createStudio(ctx) {
     if (X.data.private && !Pass.get()) { stop(); locked(); }
     if (X.data.locked) { setTimeout(() => { document.getElementById("pinInput")?.focus({ preventScroll: true }); paintPin(); }, 30); return lockScreen(); }
     if (sub === "formats") return viewFormats();
-    const tab = ["library", "saved", "posted", "day"].includes(sub) ? sub : TYPE[sub] ? sub : "today", lib = X.lib || [], all = [...todays(), ...picks()], n = (l) => l.filter(live).length;
+    const tab = ["library", "saved", "posted", "day"].includes(sub) ? sub : TYPE[sub] ? sub : "today", lib = X.lib || [], all = [...todays(), ...picks(), ...spare()], n = (l) => l.filter(live).length;
     const count = (t) => n(all.filter((p) => p.type === t)) + n(lib.filter((p) => p.type === t && !(X.data.picks || []).includes(p.id)));
     const link = (k, l, c) => `<a class="${tab === k ? "on" : ""}" href="#/x${k === "today" ? "" : "/" + k}">${l}${c === undefined ? "" : `<em>${c}</em>`}</a>`;
     const nav = `<nav class="xs-nav"><div>${link("today", "Today", n(all))}${link("library", "Library", n(lib))}${link("saved", "Saved", X.saved.length)}${link("posted", "Posted", Object.values(X.data.flags || {}).filter((f) => f.posted).length)}${X.data.days?.length ? link("day", "Earlier days") : ""}</div><div class="xs-types">${Object.entries(TYPE).map(([k, [l]]) => link(k, l, count(k))).join("")}</div></nav>`;
@@ -258,7 +265,7 @@ export function createStudio(ctx) {
     else if (tab === "posted") main = postedList();
     else if (tab === "day") {
       const days = X.data.days || [], day = days.includes(arg) ? arg : days[0], d = X.days[day];
-      if (day && !d) { X.days[day] = { wait: 1 }; getJSON(`/api/xstudio?day=${day}`, 30000, { headers: headers() }).then((r) => { X.days[day] = r; soft(); }).catch(() => { X.days[day] = { posts: [] }; soft(); }); }
+      fetchDay(day);
       main = `<div class="chips">${days.map((x) => `<a class="chip ${x === day ? "on" : ""}" href="#/x/day/${x}">${fmtDate(x, { weekday: "short", year: undefined, month: "short" })}</a>`).join("")}</div>` + (!d || d.wait ? `<div class="loading">Loading…</div>` : d.posts?.length ? paged(d.posts) : `<div class="empty">Nothing saved from that day.</div>`);
     } else {
       const seen = new Set(), l = [...all, ...lib].filter((p) => p.type === tab && !seen.has(p.id) && seen.add(p.id));
