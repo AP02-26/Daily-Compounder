@@ -240,6 +240,17 @@ check("robotic phrasing is caught", ["Growth isn't the goal, it's the outcome.",
 check("closing slogans are caught, real endings aren't", slogan("It works. Speed wins.") && slogan("They own the shop. That's the moat.") && !slogan("Who goes first?") && !slogan("I keep going back and forth on this.") && !slogan("It took 3 years."));
 check("normal writing isn't flagged", ["Isn't it odd that the lift has ads but no signal?", "I'd still pick the boring one.", "Ships didn't get faster. Waiting got shorter."].every((t) => !tells(t).length));
 check("X's character count: ₹ and emoji are 2, links 23", xlen("₹100") === 5 && xlen("hi 👇") === 5 && xlen("https://example.com/a/very/long/link/that/goes/on") === 23);
+check("commentator phrases and neat morals are caught", ["The irony is that the same firm got trapped.", "The question now is how long that lasts.", "It is easy to ask, but much harder to do.", "AI is terrible at jokes, yet it is brilliant at sums."].every((t) => tells(t).length));
+check("a thought that only reports is caught", rv("The founder sold ₹15 of stock in one afternoon and the price rose that day.", { slot: { type: "take" } }).soft.some((x) => /only reports/.test(x)) && !rv("The founder sold ₹15 of stock and the price rose. Why would that be?", { slot: { type: "take" } }).soft.some((x) => /only reports/.test(x)));
+check("\"yet\" becomes \"but\", other uses stay", tidy({ key: "P1", parts: ["It is owned by farmers, yet it wins. Yet nobody noticed. He has yet to reply."], hooks: [] }).parts[0] === "It is owned by farmers, but it wins. But nobody noticed. He has yet to reply.");
+{ // the second reader: never skipped just because the best models are used up
+  const { writePosts, shapeSlots } = await import("../lib/xwrite.mjs"), { makeUsage } = await import("../lib/llm.mjs");
+  const mk = () => shapeSlots(Array.from({ length: 4 }, (_, i) => ({ key: "P" + (i + 6), type: "breakdown", topic: { key: "t" + i, title: "Topic " + i, angle: "why" }, lines: ["Costco sold 861 hot dogs because they are cheap and paid $4.1 billion in 2012 for something, about 40% of 100"], raw: "861 4.1 2012 40 100 10 1000 20 5 3 25 60", sources: [] })), "salt");
+  const go = (usage = makeUsage(null)) => writePosts({ slots: mk(), usage, deadline: Date.now() + 260000, ctx: { shelf: [], salt: "s" } }).then((r) => ({ ...r, usage }));
+  sim.judged = 0; sim.judgeGone = "strong"; const a = await go(); check("a light model reads the posts when the good ones are used up", sim.judged > 0 && a.posts.length > 0 && !a.posts.some((p) => (p.flags || []).some((f) => /double-checked/.test(f))), `${a.posts.length} posts, read ${sim.judged}x`);
+  sim.judgeGone = "all"; const b = await go(); check("if nobody can read them, only spotless ones show, marked as not double-checked", b.posts.every((p) => (p.flags || []).some((f) => /double-checked/.test(f))), `${b.posts.length} posts`);
+  sim.judgeGone = null;
+}
 check("mechanical fixes", tidy({ key: "P1", parts: ["1/ Rs 500 is 5 percent — a lot"], hooks: [] }).parts[0] === "₹500 is 5%, a lot");
 check("odd reply shapes are understood", postsFrom([{ key: "### P3", parts: ["a"] }])[0].key === "P3" && postsFrom({ drafts: [{ key: 4, parts: ["b"] }] })[0].key === "P4" && postsFrom(null).length === 0);
 check("a broken sketch is left out, a good one kept", !cleanSketch({ layout: "bars", title: "x", items: [{ label: "a", value: "lots" }, { label: "b", value: 2 }] }) && cleanSketch({ layout: "flow", title: "x", items: [{ label: "a" }, { label: "b" }, { label: "c" }] }).items.length === 3);
