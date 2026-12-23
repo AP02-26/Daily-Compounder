@@ -1,6 +1,7 @@
 // End-to-end test of the engine with every external service simulated (see test/mock.mjs).
 // Run: npm test
 process.env.GEMINI_API_KEY = "test-key";
+process.env.OVERLOAD_WAIT_MS = "5";
 const { sim } = await import("./mock.mjs");
 const { default: editionApi } = await import("../api/edition.js");
 const { default: refreshApi } = await import("../api/refresh.js");
@@ -251,6 +252,13 @@ check("\"yet\" becomes \"but\", other uses stay", tidy({ key: "P1", parts: ["It 
   sim.judgeGone = "all"; const b = await go(); check("if nobody can read them, only spotless ones show, marked as not double-checked", b.posts.every((p) => (p.flags || []).some((f) => /double-checked/.test(f))), `${b.posts.length} posts`);
   sim.judgeGone = null;
 }
+{ const { adviceFlags, notForX } = await import("../lib/xdata.mjs"), { offTopic } = await import("../lib/clips.mjs"), { isGraphic } = await import("../lib/photos.mjs"), { named } = X;
+  check("forecasts and nudges to invest are caught", ["I'd bet inflows are the only thing standing between the rupee and a new record low.", "I'd watch transport firms first.", "Oil prices could fall sharply if insurers return.", "We ignore 70% of the world's stocks.", "It pays to invest globally."].every((t) => adviceFlags(t).length) && !["The bank earns the gap between the two rates.", "I'd watch who eats the loss when that hardware ages.", "Say the share price is ₹20 and it issues 50 shares.", "Gold doesn't rust, so nearly all of it is still around."].some((t) => adviceFlags(t).length));
+  check("price moves, open offers and grim news aren't topics", ["Rupee falls 14 paise to 92.54 against US dollar in early trade", "Gold Slips Below $3,600 on Rate Hike Fears", "Vedanta Aluminium ₹3,400 cr buyback: offer price, record date", "US passes bill to ban prediction market bets on death and war"].every(notForX) && !["Zepto and Blinkit in a price war over delivery fees", "Nvidia to rent AI chips instead of selling them", "Ice cream brand Hocco raises Rs 460 crore from Sofina", "RBI consults banks on rebuilding FX reserves"].some(notForX));
+  check("health claims and market returns are kept out of podcast clips", offTopic("Usually the right term for diabetes reversal is remission.") && offTopic("The Korean market rose by nearly 92% while ours fell.") && !offTopic("We never once raised the price, because the customer would notice before the accountant did."));
+  check("only real photos and searches that name something", isGraphic({ title: "SaaS architecture" }) && isGraphic({ title: "x", what: "software architecture diagram" }) && !isGraphic({ title: "Alipay HQ", what: "Alipay headquarters building" }) && !named({ shows: "an office building", photo: ["Office building exterior"], wiki: ["Corporate spin-off"] }) && named({ shows: "a Narayana hospital", photo: ["Narayana Health hospital"], wiki: ["Narayana Health"] }));
+  check("a lost ₹ sign is put back", tidy({ key: "P1", parts: ["A coffee costs \u2000100 and a big one \u2000250."], hooks: [] }).parts[0] === "A coffee costs ₹100 and a big one ₹250." && rv("A coffee costs  100 because rent is high.").hard.some((h) => /currency sign/.test(h)));
+}
 check("mechanical fixes", tidy({ key: "P1", parts: ["1/ Rs 500 is 5 percent — a lot"], hooks: [] }).parts[0] === "₹500 is 5%, a lot");
 check("odd reply shapes are understood", postsFrom([{ key: "### P3", parts: ["a"] }])[0].key === "P3" && postsFrom({ drafts: [{ key: 4, parts: ["b"] }] })[0].key === "P4" && postsFrom(null).length === 0);
 check("a broken sketch is left out, a good one kept", !cleanSketch({ layout: "bars", title: "x", items: [{ label: "a", value: "lots" }, { label: "b", value: 2 }] }) && cleanSketch({ layout: "flow", title: "x", items: [{ label: "a" }, { label: "b" }, { label: "c" }] }).items.length === 3);
@@ -269,9 +277,25 @@ rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); check("another
   { const p = await xs(); check("a morning without AI shows more from the library", a.more === X.editionToday() ? p.picks.length === X.XRULES.libraryOnDryDays : p.picks.length === X.XRULES.libraryPerDay, `${p.picks.length} picks`); }
   const { default: afternoon } = await import("../api/afternoon.js"); const w = await call(afternoon, "/api/afternoon", { authorization: `Bearer ${process.env.CRON_SECRET || ""}` }); check("the afternoon check leaves it alone before the reset", w.code === 200 && w.json.status === "fresh", w.json.status);
   check("no more attempts until then", (await startX({ mode: "morning", background: false })).status === "fresh");
-  await writeJSON(X.XPATHS.state, { ...a, step: q.step, tries: q.tries, run: { ...a.run, dry: "2026-01-01" }, usage: null }); // (next day's allowance)
+  await writeJSON(X.XPATHS.state, { ...a, step: q.step, tries: q.tries, run: { ...a.run, dry: "2026-01-01" }, hold: null, usage: null }); // (next day's allowance)
   check("after the reset it writes again", !X.waiting(await xst()));
-  sim.gemini = "ok"; await writeJSON(X.XPATHS.state, { ...(await xst()), step: 3, run: null }); const g = await call(afternoon, "/api/afternoon", { authorization: `Bearer ${process.env.CRON_SECRET || ""}` }); await settle(); const d = await xst(); check("the afternoon check finishes the day's posts", g.json.status === "started" && d.step === 4 && d.run.ok, JSON.stringify({ s: g.json.status, step: d.step }));
+  { // the daily posts wait for the best writers
+    const base = { ...(await xst()), step: 1, tries: {}, run: null, hold: null, usage: null }, hours = X.XRULES.patientHours, weaker = (from) => sim.calls.slice(from).filter((m) => !/helium|hydrogen|lite/.test(m)).length;
+    sim.gemini = "ok"; X.XRULES.patientHours = 48;
+    await writeJSON(X.XPATHS.state, base); sim.top = "busy"; let n = sim.calls.length, r2 = await startX({ mode: "morning", background: false }), b = await xst();
+    check("best writers overloaded: the run waits, no weaker model writes, nothing is skipped", r2.status === "failed" && b.step === 1 && !b.tries[1] && b.run.busy === 1 && !weaker(n) && /tries again/.test(b.run.error), JSON.stringify({ r: r2.status, step: b.step, t: b.tries, e: b.run.error, w: weaker(n) }));
+    check("an answer of \"overloaded\" doesn't count against the allowance", !(b.usage?.counts?.["gemini-helium"] > 0), JSON.stringify(b.usage?.counts));
+    check("it doesn't try again straight away", (await startX({ mode: "morning", background: false })).status === "fresh" && (await xs()).paused === true);
+    await writeJSON(X.XPATHS.state, { ...base, run: { ...b.run, doneAt: new Date(Date.now() - 40 * 60000).toISOString() } }); sim.top = null; r2 = await startX({ mode: "morning", background: false }); b = await xst();
+    check("half an hour later it writes them", r2.status === "built" && b.step === 2, r2.status);
+    await writeJSON(X.XPATHS.state, base); sim.top = "gone"; n = sim.calls.length; r2 = await startX({ mode: "morning", background: false }); b = await xst();
+    check("best writers used up: the rest waits for the reset", b.hold && b.step === 1 && !weaker(n) && !X.waiting(b) && (await startX({ mode: "morning", background: false })).status === "fresh", JSON.stringify({ h: b.hold, step: b.step, w: weaker(n) }));
+    r2 = await startX({ mode: "refresh", background: false }); check("the refresh button still works then, with the other models", r2.status === "built", r2.status + " " + (r2.error || ""));
+    X.XRULES.patientHours = 0; await writeJSON(X.XPATHS.state, base); sim.top = "busy"; r2 = await startX({ mode: "morning", background: false }); check("late in the day a weaker model may write instead", r2.status === "built" && (await xst()).step === 2, r2.status);
+    sim.top = null; X.XRULES.patientHours = hours; await writeJSON(X.XPATHS.state, { ...base, step: 3 });
+    const old = X.rollover({ ...X.emptyState(), day: "2026-12-23", step: 4, tries: { 3: 1 }, batches: [{ id: "a", n: 5 }, { id: "1223-j5yc6xk", n: 11 }] }, "2026-12-23"); check("a batch taken back is hidden and written again", old.step === 3 && old.batches.length === 1 && !old.tries[3] && X.rollover(old, "2026-12-23").step === 3);
+  }
+  sim.gemini = "ok"; await writeJSON(X.XPATHS.state, { ...(await xst()), step: 3, run: null, hold: null, usage: null }); const g = await call(afternoon, "/api/afternoon", { authorization: `Bearer ${process.env.CRON_SECRET || ""}` }); await settle(); const d = await xst(); check("the afternoon check finishes the day's posts", g.json.status === "started" && d.step === 4 && d.run.ok, JSON.stringify({ s: g.json.status, step: d.step }));
   await writeJSON(X.XPATHS.state, { ...d, step: 4, usage: null });
 }
 sim.gemini = "ok";

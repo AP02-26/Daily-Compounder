@@ -39,7 +39,59 @@
     },
     {
       "path": "/api/afternoon",
+      "schedule": "20 1 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 2 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 3 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 4 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 5 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 6 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 7 * * *"
+    },
+    {
+      "path": "/api/afternoon",
       "schedule": "10 8 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 9 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 10 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 11 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 12 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 14 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "20 16 * * *"
     }
   ]
 }
