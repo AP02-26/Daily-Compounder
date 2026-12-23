@@ -10,6 +10,7 @@ Everything runs on **Vercel**. GitHub only stores the code.
 |---|---|---|
 | ~6 am IST daily (Vercel Cron) | **Morning edition**: reads over 40 feeds, merges duplicates, fetches publisher synopses, then the AI editor writes the must-knows with analysis, news, VC and PE desks, AI tools, insider reads and one headline-based practice case | 3 free Gemini calls |
 | Right after | **X Studio**, in 4 separate runs so one slow model can't sink the day: (1) find ideas in today's news and moments in new podcast episodes, (2-4) about 36 posts on different topics | about 20 free Gemini calls |
+| ~1:40 pm IST daily | **Afternoon check**: if the free allowance ran out in the morning, the rest of the day's posts are written now, just after it resets. Otherwise nothing happens | up to 20 free Gemini calls |
 | **Write 12 more** (X Studio) | Another batch on new topics, up to 8 times a day. Earlier posts stay | 3-6 free Gemini calls |
 | **Write about this** (X Studio) | Type a topic, paste an article link or a YouTube link. Two versions with sources in about a minute, up to 15 a day | 2-4 free Gemini calls |
 | Whenever someone opens the site and the edition is >90 min old | **Background refresh** of news, VC and PE desks. Visitors see the current edition instantly; the page updates itself when the new one is ready (new stories marked NEW) | Gemini Flash-Lite (2 calls) |
@@ -82,7 +83,7 @@ The first visit shows "Preparing today's edition…" for 2–4 minutes, then fil
 ## Develop locally (optional, Node 20+)
 ```
 npm install
-npm test            # 139 end-to-end checks with simulated news + AI
+npm test            # 142 end-to-end checks with simulated news + AI
 npm run dev         # http://localhost:3000 with simulated data
 node test/dev-server.mjs --live   # real feeds + your GEMINI_API_KEY (basic mode without Blob)
 ```
