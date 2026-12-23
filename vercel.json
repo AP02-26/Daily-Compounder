@@ -27,12 +27,19 @@
     },
     "api/deals.js": {
       "maxDuration": 30
+    },
+    "api/afternoon.js": {
+      "maxDuration": 300
     }
   },
   "crons": [
     {
       "path": "/api/cron",
       "schedule": "5 0 * * *"
+    },
+    {
+      "path": "/api/afternoon",
+      "schedule": "10 8 * * *"
     }
   ]
 }

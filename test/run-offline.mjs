@@ -256,9 +256,12 @@ rr = await call(xApi, "/api/xstudio", {}, { action: "refresh" }); check("another
   const { startX } = X; const r = await startX({ mode: "morning", background: false }); const a = await xst();
   check("morning posts wait for the reset instead of being skipped", r.status === "failed" && a.step === 2 && !a.tries[2] && X.waiting(a), JSON.stringify({ r: r.status, step: a.step, t: a.tries }));
   { const p = await xs(); check("a morning without AI shows more from the library", a.more === X.editionToday() ? p.picks.length === X.XRULES.libraryOnDryDays : p.picks.length === X.XRULES.libraryPerDay, `${p.picks.length} picks`); }
+  const { default: afternoon } = await import("../api/afternoon.js"); const w = await call(afternoon, "/api/afternoon", { authorization: `Bearer ${process.env.CRON_SECRET || ""}` }); check("the afternoon check leaves it alone before the reset", w.code === 200 && w.json.status === "fresh", w.json.status);
   check("no more attempts until then", (await startX({ mode: "morning", background: false })).status === "fresh");
   await writeJSON(X.XPATHS.state, { ...a, step: q.step, tries: q.tries, run: { ...a.run, dry: "2026-01-01" }, usage: null }); // (next day's allowance)
   check("after the reset it writes again", !X.waiting(await xst()));
+  sim.gemini = "ok"; await writeJSON(X.XPATHS.state, { ...(await xst()), step: 3, run: null }); const g = await call(afternoon, "/api/afternoon", { authorization: `Bearer ${process.env.CRON_SECRET || ""}` }); await settle(); const d = await xst(); check("the afternoon check finishes the day's posts", g.json.status === "started" && d.step === 4 && d.run.ok, JSON.stringify({ s: g.json.status, step: d.step }));
+  await writeJSON(X.XPATHS.state, { ...d, step: 4, usage: null });
 }
 sim.gemini = "ok";
 // Wikipedia asks us to slow down: wait and carry on
