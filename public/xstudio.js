@@ -57,7 +57,7 @@ export function createStudio(ctx) {
     if (X.data && !X.data.locked && todays().length < THIN) fetchDay(lastDay());
     return X.data;
   }
-  const pending = () => X.data?.writing || (X.data?.step > 0 && X.data.step < X.data.steps && !X.data.waiting);
+  const pending = () => X.data?.writing || (X.data?.step > 0 && X.data.step < X.data.steps && !X.data.waiting && !X.data.paused);
   function startPolling() {
     if (X.timer) return;
     const t0 = X.data?.writingSince ? Math.min(Date.now(), new Date(X.data.writingSince).getTime()) : Date.now(); X.since = t0;
@@ -205,7 +205,7 @@ export function createStudio(ctx) {
       <button class="btn big" data-x="refresh" ${left && !d.waiting ? "" : "disabled"}>↻ Write 12 more</button>
       <div class="small muted">${X.types.size ? "Only the types you picked." : "Pick types, or leave it and it fills the gaps in what you've posted."} ${left} of ${d.refreshPerDay} left today.${d.waiting ? "" : d.step > 0 && d.step < d.steps ? " More of today's posts are still on their way." : ""}</div>
       ${d.waiting ? `<div class="xnote">The free AI allowance is used up for now. It resets at 1:30 pm${d.step < d.steps ? ", and the rest of today's posts are written then" : ""}. The library and everything already here still work.</div>` : ""}
-      ${d.lastError ? `<div class="xnote">Last try didn't work: ${esc(d.lastError)}</div>` : ""}</details>`;
+      ${d.lastError ? `<div class="xnote">${esc(d.lastError)}</div>` : ""}</details>`;
   }
   function mixBox() {
     const m = X.data?.mix; if (!m) return "";
