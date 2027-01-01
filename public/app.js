@@ -4,6 +4,7 @@ import { GLOSSARY, lookup } from "./content/glossary.js";
 import { GUESSTIMATES } from "./content/reps.js";
 import { createStudio } from "./xstudio.js";
 import { createConsult } from "./consultdesk.js";
+import { createReader } from "./reader.js";
 
 // ───────────────────────── compatibility (older phones) ─────────────────────────
 if (typeof AbortSignal !== "undefined" && !AbortSignal.timeout) {
@@ -154,7 +155,7 @@ async function loadEdition({ poll = false } = {}) {
   if (r.empty) { S.edition = null; return false; }
   delete r._meta;
   const changed = !S.edition || S.edition.generatedAt !== r.generatedAt;
-  if (changed) { markNew(r); S.edition = r; }
+  if (changed) { markNew(r); S.edition = r; reader.load(edDay(r)); }
   return changed;
 }
 function startPolling() {
@@ -259,6 +260,8 @@ function renderTicker() {
 
 // ───────────────────────── story rendering ─────────────────────────
 const SECTION_NAME = { business: "Business", policy: "Policy", vc: "Startups", pe: "PE", global: "Global", ai: "AI", insider: "Insider" };
+// A headline: opens the explainer here; the address is the original article, so "open in new tab" still works.
+const headLink = (link, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(link)}" target="_blank" rel="noopener" data-story="${esc(link)}">${esc(text)}</a>`;
 function storyHTML(it, { big = false, showSection = false } = {}) {
   const key = itemKey(it);
   const read = S.read.has(key) ? " read" : "";
@@ -270,14 +273,14 @@ function storyHTML(it, { big = false, showSection = false } = {}) {
   const kind = it.kind ? `<span class="kind ${it.section === "pe" ? "pe" : ""}">${esc(it.kind)}</span>` : "";
   return `<article class="story${read}" data-key="${esc(key)}">
     <div class="src">${isNew ? '<span class="fresh-tag">NEW</span>' : ""}${sec}${kind}<b>${esc(it.source)}</b>${it.published ? `<span>· ${ago(it.published)}</span>` : ""}${also}</div>
-    <h4 style="${big ? "font-size:20px" : ""}"><a href="${esc(it.link)}" target="_blank" rel="noopener" data-open="${esc(key)}">${esc(it.headline)}</a></h4>
+    <h4 style="${big ? "font-size:20px" : ""}">${headLink(it.link, it.headline)}</h4>
     ${it.summary ? `<div class="sum">${highlight(it.summary, it.jargon)}</div>` : ""}
     ${it.why ? `<div class="why"><b>Why it matters:</b> ${highlight(it.why, it.jargon)}</div>` : ""}
     ${it.watch ? `<div class="why"><b>Watch:</b> ${esc(it.watch)}</div>` : ""}
     ${it.takeaway ? `<div class="why"><b>Takeaway:</b> ${esc(it.takeaway)}</div>` : ""}
     ${it.tryThis ? `<div class="why"><b>Try this:</b> ${esc(it.tryThis)}</div>` : ""}
     ${imp}
-    <div class="acts"><a href="${esc(it.link)}" target="_blank" rel="noopener" data-open="${esc(key)}">Read original ↗</a><button data-save="${esc(key)}" class="${saved}">${saved ? "★ Saved" : "☆ Save"}</button><button data-read="${esc(key)}">${read ? "Mark unread" : "✓ Mark read"}</button></div>
+    <div class="acts">${headLink(it.link, "Explain this", "go")}<a href="${esc(it.link)}" target="_blank" rel="noopener" data-open="${esc(key)}">Read original ↗</a><button data-save="${esc(key)}" class="${saved}">${saved ? "★ Saved" : "☆ Save"}</button><button data-read="${esc(key)}">${read ? "Mark unread" : "✓ Mark read"}</button></div>
   </article>`;
 }
 const list = (items, opts) => (items?.length ? items.map((x) => storyHTML(x, opts)).join("") : `<div class="muted small">Nothing here in this edition.</div>`);
@@ -300,15 +303,16 @@ function briefCard(ed) {
   const items = (ed.brief || []).slice(0, 3);
   return `<section class="card dark"><div class="card-h"><h3>Today's must-knows</h3><span class="meta">the 3 things that matter</span></div>
     ${items.map((b, i) => `<div class="bitem"><div class="bnum">${i + 1}</div><div><span class="tag ${esc(b.tag || "")}">${esc(b.tag || "Top")}</span>
-      <h4><a href="${esc(b.link)}" target="_blank" rel="noopener">${esc(b.headline)}</a></h4>
+      <h4>${headLink(b.link, b.headline)}</h4>
       <p><b>So what:</b> ${esc(b.sowhat || "")}</p>
-      ${b.analysis ? `<details class="analysis"><summary>Read the analysis</summary><p>${highlight(b.analysis)}</p></details>` : ""}</div></div>`).join("") || '<div class="muted">No brief yet.</div>'}
+      ${b.analysis ? `<details class="analysis"><summary>Read the analysis</summary><p>${highlight(b.analysis)}</p></details>` : ""}
+      <div class="b-acts">${headLink(b.link, "Explain this")}<a href="${esc(b.link)}" target="_blank" rel="noopener">Read at ${esc(b.source || "source")} ↗</a></div></div></div>`).join("") || '<div class="muted">No brief yet.</div>'}
   </section>`;
 }
 function dealsTable(deals, max = 99, { showDesk = false } = {}) {
   if (!deals?.length) return `<div class="muted small">No deals extracted in this edition.</div>`;
   return `<table class="tbl"><thead><tr><th>Company</th><th>Type</th><th class="hide-sm">Round / stake</th><th>Amount</th><th class="hide-sm">Investors / buyer</th><th class="hide-sm">Sector</th></tr></thead><tbody>
-    ${deals.slice(0, max).map((d) => `<tr><td>${S.newLinks.has(d.link) && !S.viewing ? '<span class="fresh-tag">NEW</span>' : ""}<a class="co" href="${esc(d.link)}" target="_blank" rel="noopener">${esc(d.company)}</a>${d.oneLiner ? `<div class="sub">${esc(d.oneLiner)}</div>` : ""}</td>
+    ${deals.slice(0, max).map((d) => `<tr><td>${S.newLinks.has(d.link) && !S.viewing ? '<span class="fresh-tag">NEW</span>' : ""}${headLink(d.link, d.company, "co")}${d.oneLiner ? `<div class="sub">${esc(d.oneLiner)}</div>` : ""}</td>
       <td><span class="pill ${esc((d.type || "").split(/[ /]/)[0])}">${esc(d.type || "")}</span>${showDesk && d.desk === "pe" ? ' <span class="pill PE">PE</span>' : ""}</td><td class="hide-sm">${esc(d.round || "")}</td><td class="num">${esc(d.amount || "—")}</td>
       <td class="hide-sm">${esc(d.investors || "")}</td><td class="hide-sm sub">${esc(d.sector || "")}</td></tr>`).join("")}
   </tbody></table>`;
@@ -318,7 +322,7 @@ function dealOfDayHTML(dd, { compact = false, pe = false } = {}) {
   const ul = (a) => `<ul>${(a || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
   if (compact) return `<div class="x"><div class="k">${pe ? "PE deal of the day" : "VC deal of the day"}</div><h4>${esc(dd.title)}</h4><p>${esc(dd.whatHappened)}</p><div class="row-btns"><a class="btn ${pe ? "navy" : "vio"}" href="#/${pe ? "pe" : "vc"}">Break it down →</a></div></div>`;
   return `<section class="card dod"><div class="card-h"><h3><i style="background:var(--${pe ? "navy" : "vio"})"></i>${pe ? "PE deal of the day · think like an associate" : "Deal of the day · think like an analyst"}</h3><a class="more" href="${esc(dd.link)}" target="_blank" rel="noopener">Source: ${esc(dd.source)} ↗</a></div>
-    <h4>${esc(dd.title)}</h4><div class="sum">${highlight(dd.whatHappened)}</div>
+    <h4>${headLink(dd.link, dd.title)}</h4><div class="sum">${highlight(dd.whatHappened)}</div>
     <div class="cols ${pe && dd.exitRoutes?.length ? "c4" : ""}"><div><h5>${pe ? "Investment case & levers" : "Why investors might back it"}</h5>${ul(dd.thesis)}</div><div><h5>What could go wrong</h5>${ul(dd.risks)}</div>${pe && dd.exitRoutes?.length ? `<div><h5>Possible exits</h5>${ul(dd.exitRoutes)}</div>` : ""}<div><h5>${pe ? "Questions for management" : "Questions for the founder"}</h5>${ul(dd.askFounder)}</div></div>
     ${dd.concept ? `<div class="concept"><b>Concept this teaches:</b> ${highlight(dd.concept)}</div>` : ""}
   </section>`;
@@ -333,6 +337,11 @@ function quizHTML(lesson, ctx) {
 
 const currentRoute = () => location.hash.replace(/^#\/?/, "").split("/")[0];
 const studio = createStudio({ S, LS, esc, toast, getJSON, fmtTime, fmtDate, ago, rerender: () => route() });
+const reader = createReader({
+  S, esc, highlight, ago, find: findStory, hidePop: () => hidePop(),
+  onRead: (k) => { S.read.add(k); persist(); document.querySelectorAll(`.story[data-key="${CSS.escape(k)}"]`).forEach((x) => { x.classList.add("read"); const b = x.querySelector("[data-read]"); if (b) b.textContent = "Mark unread"; }); },
+  onSave: (it, day) => { toggleSave(it.link, it, day); document.querySelectorAll(`[data-save="${CSS.escape(it.link)}"]`).forEach((b) => { b.classList.toggle("on", !!S.saved[it.link]); b.textContent = S.saved[it.link] ? "★ Saved" : "☆ Save"; }); },
+});
 const consult = createConsult({ S, LS, esc, dayIndex, toast, rerender: () => route() });
 
 // ───────────────────────── views ─────────────────────────
@@ -436,7 +445,7 @@ function dealRows() {
   if (!l.length) return `<div class="empty">No deals match.</div>`;
   const sized = l.filter((d) => d.usd), sum = sized.reduce((a, d) => a + d.usd, 0);
   return `<div class="small muted" style="margin:10px 0">${l.length} deal${l.length > 1 ? "s" : ""}${sized.length ? ` · about $${sum >= 1000 ? (sum / 1000).toFixed(1) + "B" : Math.round(sum) + "M"} disclosed across ${sized.length}` : ""}</div>
-    <table class="tbl"><thead><tr><th>Date</th><th>Company</th><th>Type</th><th>Amount</th><th class="hide-sm">Investors / buyer</th><th class="hide-sm">Sector</th></tr></thead><tbody>${l.slice(0, 300).map((d) => `<tr><td class="small muted" style="white-space:nowrap">${new Date(d.day + "T12:00:00+05:30").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</td><td><a class="co" href="${esc(d.link)}" target="_blank" rel="noopener">${esc(d.company)}</a>${d.about ? `<div class="sub">${esc(d.about)}</div>` : ""}</td><td><span class="pill ${esc((d.type || "").split(/[ /]/)[0])}">${esc(d.type)}</span>${d.round ? `<div class="sub">${esc(d.round)}</div>` : ""}</td><td class="num">${esc(d.amount || "—")}</td><td class="hide-sm">${esc(d.investors)}</td><td class="hide-sm sub">${esc(d.sector)}</td></tr>`).join("")}</tbody></table>`;
+    <table class="tbl"><thead><tr><th>Date</th><th>Company</th><th>Type</th><th>Amount</th><th class="hide-sm">Investors / buyer</th><th class="hide-sm">Sector</th></tr></thead><tbody>${l.slice(0, 300).map((d) => `<tr><td class="small muted" style="white-space:nowrap">${new Date(d.day + "T12:00:00+05:30").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</td><td>${headLink(d.link, d.company, "co")}${d.about ? `<div class="sub">${esc(d.about)}</div>` : ""}</td><td><span class="pill ${esc((d.type || "").split(/[ /]/)[0])}">${esc(d.type)}</span>${d.round ? `<div class="sub">${esc(d.round)}</div>` : ""}</td><td class="num">${esc(d.amount || "—")}</td><td class="hide-sm">${esc(d.investors)}</td><td class="hide-sm sub">${esc(d.sector)}</td></tr>`).join("")}</tbody></table>`;
 }
 document.addEventListener("input", (e) => { if (e.target.id === "dq") { DF.q = e.target.value; $("#dealRows").innerHTML = dealRows(); } });
 document.addEventListener("change", (e) => { if (e.target.id === "ddesk" || e.target.id === "dtype") { DF[e.target.id === "ddesk" ? "desk" : "type"] = e.target.value; $("#dealRows").innerHTML = dealRows(); } });
@@ -490,7 +499,7 @@ function viewSkills(levelParam) {
         <div class="row-btns" style="margin-top:14px">${L.level > 1 ? `<a class="btn ghost" href="#/skills/${L.level - 1}">← Level ${L.level - 1}</a>` : ""}${L.level < 5 ? `<a class="btn ghost" href="#/skills/${L.level + 1}">Level ${L.level + 1} →</a>` : ""}${L.level !== cur ? `<button class="btn olive" data-setlevel="${L.level}">Set as my current level</button>` : ""}</div>
       </section>
       <section class="card"><div class="card-h"><h3><i style="background:var(--olive)"></i>New this week in AI tools</h3><span class="meta">sorted for your level</span></div>
-        ${news.length ? news.map((x) => `<div class="story"><div class="src">${x.level ? `<span class="lvl">L${x.level}</span>` : ""}<b>${esc(x.source)}</b><span>· ${ago(x.published)}</span></div><h4><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.headline)}</a></h4>${x.summary ? `<div class="sum">${highlight(x.summary, x.jargon)}</div>` : ""}${x.tryThis ? `<div class="why"><b>Try this:</b> ${esc(x.tryThis)}</div>` : ""}</div>`).join("") : `<div class="muted small">AI tool news arrives with the morning edition.</div>`}
+        ${news.length ? news.map((x) => `<div class="story"><div class="src">${x.level ? `<span class="lvl">L${x.level}</span>` : ""}<b>${esc(x.source)}</b><span>· ${ago(x.published)}</span></div><h4>${headLink(x.link, x.headline)}</h4>${x.summary ? `<div class="sum">${highlight(x.summary, x.jargon)}</div>` : ""}${x.tryThis ? `<div class="why"><b>Try this:</b> ${esc(x.tryThis)}</div>` : ""}</div>`).join("") : `<div class="muted small">AI tool news arrives with the morning edition.</div>`}
       </section>
     </div>`;
 }
@@ -501,7 +510,7 @@ function viewSaved() {
 }
 async function viewArchive(day) {
   if (day) {
-    try { const ed = await getJSON(`/api/archive?day=${day}`); S.viewing = ed; return viewToday(ed, { archive: true }); }
+    try { const ed = await getJSON(`/api/archive?day=${day}`); S.viewing = ed; reader.load(day); return viewToday(ed, { archive: true }); }
     catch { return `<div class="empty">No edition saved for ${esc(day)}.</div>`; }
   }
   let days = [];
@@ -550,6 +559,7 @@ function viewAbout() {
 - **A full morning edition** is prepared every day around 6 am IST: about 50 news feeds are read, duplicates merged, the top stories' publisher synopses fetched, and an AI editor picks what matters and rewrites it in plain English with analysis, jargon explained, and the VC and PE desks. One story also becomes a short practice case.
 - **X Studio** is written right after, in four runs. A planner gives every post its own topic. For each one the site reads up first (the article, Wikipedia, World Bank data), an AI writes it from those facts, code checks every figure and sum against them, and a second AI reads it as a stranger would. Weak ones are rewritten or thrown away. Podcast clips are found by listening to the chapters of recent episodes. It remembers what you've posted.
 - **Pictures** in X Studio are real photos from Wikimedia Commons and Flickr that allow reuse with credit, or charts and sketches drawn from the post's own numbers.
+- **Every headline opens an explainer**: what happened, how it was earlier and what is different now, who it affects and the so-what. It's written from the article itself (or another outlet's report when that page can't be read), and every figure is checked against what was read. The original is one tap away, and the small print says what the explainer was based on.
 - **Consult Desk** cases, concepts and stories were written once and rotate daily, so they never depend on AI being available.
 - **Everything is free to run.** Paid AI models are switched off in the code.
 - **During the day** the site refreshes itself in the background whenever it's opened and the edition is over 90 minutes old. **Update now** forces a refresh (at most every 12 minutes). New stories are marked NEW.
@@ -598,23 +608,40 @@ window.addEventListener("hashchange", () => {
 });
 
 // ───────────────────────── interactions ─────────────────────────
+// Everything that can be opened in the story panel, whichever page it was clicked on.
+function findStory(link) {
+  if (!link) return null;
+  const ed = S.viewing || S.edition, deal = (d, day) => ({ link: d.link, source: d.source, published: d.published || (day ? day + "T06:00:00+05:30" : null), section: d.desk === "pe" ? "pe" : "vc", headline: d.company + (d.type ? `: ${d.type}${d.round ? `, ${d.round}` : ""}${d.amount ? `, ${d.amount}` : ""}` : ""), summary: [d.oneLiner || d.about, d.investors && `Investors or buyer: ${d.investors}`].filter(Boolean).join(". "), noSave: true, ...(day ? { _day: day } : {}) });
+  const it = allItems(ed).find((x) => x.link === link); if (it) return it;
+  const b = (ed?.brief || []).find((x) => x.link === link); if (b) return { ...b, why: b.sowhat, summary: b.analysis || "" };
+  for (const k of ["vc", "pe"]) { const d = ed?.[k]?.dealOfDay; if (d?.link === link) return { ...d, headline: d.title, summary: d.whatHappened, section: k, noSave: true }; }
+  const d = [...(ed?.vc?.deals || []), ...(ed?.pe?.deals || [])].find((x) => x.link === link); if (d) return deal(d);
+  const old = S.saved[link]; if (old) return { ...old, _day: old._day || editionDay(old._savedAt || old.published || Date.now()) };
+  const t = (S.deals?.deals || []).find((x) => x.link === link); return t ? deal(t, t.day) : null;
+}
+function toggleSave(k, it, day) {
+  if (S.saved[k]) delete S.saved[k]; else if (it) S.saved[k] = { ...it, _day: it._day || day, _savedAt: Date.now() };
+  persist(); toast(S.saved[k] ? "Saved. Find it under Saved." : "Removed from Saved.", 1800);
+}
+const shownDay = () => edDay(S.viewing || S.edition) || editionDay();
 function findItem(key) {
   const pool = [...allItems(S.viewing || S.edition), ...Object.values(S.saved)];
   return pool.find((x) => itemKey(x) === key);
 }
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-save],[data-read],[data-open],[data-quiz],[data-copy],[data-cd],[data-lessondone],[data-setlevel],[data-dealfilter],[data-jump],#btnRetry,.term");
+  const t = e.target.closest("[data-story],[data-save],[data-read],[data-open],[data-quiz],[data-copy],[data-cd],[data-lessondone],[data-setlevel],[data-dealfilter],[data-jump],#btnRetry,.term");
   if (!t) { if (!e.target.closest("#pop")) hidePop(); return; }
   if (t.id === "btnRetry") { updateNow(); return; }
+  if (t.dataset.story && reader.plainClick(e) && reader.open(t.dataset.story, shownDay(), t)) { e.preventDefault(); return; }
+  if (t.dataset.story) { S.read.add(t.dataset.story); persist(); return; }
   if (t.dataset.cd && consult.onClick(t)) return;
   if (t.dataset.jump) { e.preventDefault(); document.getElementById(t.dataset.jump)?.scrollIntoView({ behavior: "smooth" }); return; }
   if (t.matches(".term")) { e.preventDefault(); showPop(t.dataset.term, t.dataset.def, t.getBoundingClientRect()); return; }
   if (t.dataset.open) { S.read.add(t.dataset.open); persist(); setTimeout(() => t.closest(".story")?.classList.add("read"), 300); return; }
   if (t.dataset.save) {
     const k = t.dataset.save;
-    if (S.saved[k]) delete S.saved[k]; else { const it = findItem(k); if (it) S.saved[k] = { ...it, _savedAt: Date.now() }; }
-    persist(); t.classList.toggle("on", !!S.saved[k]); t.textContent = S.saved[k] ? "★ Saved" : "☆ Save";
-    toast(S.saved[k] ? "Saved. Find it under Saved." : "Removed from Saved.", 1800); return;
+    toggleSave(k, findItem(k), shownDay());
+    t.classList.toggle("on", !!S.saved[k]); t.textContent = S.saved[k] ? "★ Saved" : "☆ Save"; return;
   }
   if (t.dataset.read) {
     const k = t.dataset.read; S.read.has(k) ? S.read.delete(k) : S.read.add(k); persist();
