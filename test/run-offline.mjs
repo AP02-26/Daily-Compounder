@@ -498,6 +498,10 @@ clearInterval(keepAlive);
   check("out of free calls gives a clean error too", q.code === 503 && !!q.json.error);
   await writeJSON(PATHS.archive("2026-12-01"), { ...fresh, day: "2026-12-01" });
   check("stories from the archive work", (await call(storyApi, "/api/story", {}, { day: "2026-12-01", link: all[4].link })).code === 200);
+  { const L = await import("../lib/llm.mjs"), now = Math.floor(Date.now() / 60000), u = L.makeUsage(); u.flaky = { "gemini-3.8-flash": [2, now] }; sim.explains = [];
+    await St.explain([all[6]], { usage: u, best: true }); check("when the stronger models stall, the fast one takes over at once", Object.keys(u.counts).every((m) => /lite/.test(m)), Object.keys(u.counts).join(", "));
+    const v = L.makeUsage(); await St.explain([all[6]], { usage: v, best: true }); check("otherwise the background run uses a stronger one", Object.keys(v.counts).some((m) => !/lite/.test(m)), Object.keys(v.counts).join(", ")); }
+  check("official wording is sent back once, not thrown away", St.problems({ what: "They furnish granular disclosures. " + "w ".repeat(50), context: "c ".repeat(30), basis: "none", impact: [{ who: "a", effect: "b" }], sowhat: "c" }, nums(""), "").some((p) => /granular/.test(p)) && /granular/.test(St.clean({ what: "They furnish granular details. " + "word ".repeat(30), context: "", basis: "none", impact: [{ who: "a", effect: "b" }], sowhat: "c" }, nums(""), "").what));
   const gn = await St.material({ link: "https://news.google.com/rss/articles/abc", title: "Plan replaces the long form for firms", headline: "Plan replaces the long form for firms", summary: "", why: "", source: "Paper" });
   check("when the article can't be read, another outlet's report is used and named", gn.from === "coverage" && /long form/.test(gn.text) && gn.via, gn.via);
   check("subscriber-only articles are left alone", articleBody('{"isAccessibleForFree":"False","articleBody":"secret text"}') === "" && articleBody('{"articleBody":"open \\"text\\" here"}') === 'open "text" here');
