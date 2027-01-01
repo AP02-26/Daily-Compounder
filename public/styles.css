@@ -451,7 +451,8 @@ select.chip{cursor:pointer;font:inherit;font-size:12.5px}
 .rd{position:fixed;inset:0;z-index:50;background:rgba(18,20,23,.5);display:flex;justify-content:flex-end}
 .rd[hidden]{display:none}
 .rd-open,.rd-open body{overflow:hidden}
-.rd-box{width:min(680px,100%);height:100%;overflow-y:auto;overscroll-behavior:contain;background:var(--card);outline:0;animation:rdin .18s ease-out}
+.rd-box{width:min(680px,100%);height:100%;overflow-y:auto;overscroll-behavior:contain;background:var(--card);outline:0}
+.rd.in .rd-box{animation:rdin .18s ease-out}
 @keyframes rdin{from{transform:translateX(28px);opacity:.4}}
 .rd-bar{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 32px;background:var(--card);border-bottom:1px solid var(--line)}
 .rd-x{background:none;border:0;padding:8px 10px 8px 0;font-weight:600;font-size:14px;color:var(--ink)}
@@ -477,6 +478,7 @@ select.chip{cursor:pointer;font:inherit;font-size:12.5px}
 .rd-note{margin-top:8px!important;font-size:12.5px;color:var(--muted);line-height:1.5}
 .rd-src{margin-top:26px!important}
 .rd-wait{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:22px;padding:13px 16px;border-radius:12px;background:var(--soft);font-size:13.5px;color:#41464C}
+.rd-wait[role=status]{flex-wrap:nowrap}.rd-wait .spin{flex:none}
 .rd-retry{border:0;background:none;padding:6px 0;font-weight:600;text-decoration:underline}
 .rd-nav{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
 .rd-nav button{text-align:left;background:none;border:1px solid var(--line);border-radius:10px;padding:11px 13px;font:600 14px/1.35 var(--serif);color:var(--ink)}
@@ -487,4 +489,4 @@ select.chip{cursor:pointer;font:inherit;font-size:12.5px}
 .acts .go{color:var(--ink);font-weight:600}
 .dod h4 a{text-decoration:none}.dod h4 a:hover{text-decoration:underline}
 @media (max-width:600px){.rd-bar{padding:8px 16px}.rd-x span{display:none}.rd-x{font-size:20px;min-width:40px}.rd-in{padding:20px 18px 36px}.rd-in h2{font-size:23px;margin-bottom:18px}.rd-ch{grid-template-columns:1fr}.rd-im>div{grid-template-columns:1fr;gap:2px}.rd-nav{grid-template-columns:1fr}.rd-nav>span{display:none}.rd-nav .n{grid-column:1;text-align:left;order:-1}.acts{flex-wrap:wrap}}
-@media (prefers-reduced-motion:reduce){.rd-box{animation:none}}
+@media (prefers-reduced-motion:reduce){.rd.in .rd-box{animation:none}}

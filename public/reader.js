@@ -34,7 +34,7 @@ export function createReader({ S, esc, highlight, ago, find, hidePop, onRead, on
     return error ? `${short}<div class="rd-wait">The detailed version couldn't be written just now. <button class="rd-retry" data-rd="retry">Try again</button></div>`
       : `${short}<div class="rd-wait" role="status"><span class="spin dark"></span>Reading the article and writing the detailed version. This usually takes under 20 seconds.</div>`;
   }
-  const basis = (x, it) => (!x ? "" : x.from === "article" ? `Explained by AI from ${site(it)}'s article.` : x.from === "coverage" ? `Explained by AI from ${esc(x.via || "another outlet")}'s report of the same news, because ${site(it)}'s page couldn't be read.` : "Explained by AI from the headline and short synopses only, because the full article couldn't be read.");
+  const basis = (x, it) => (!x ? "" : x.from === "article" ? `Explained by AI from the ${site(it)} article.` : x.from === "coverage" ? `Explained by AI from a report of the same news by ${esc(x.via || "another outlet")}, because the ${site(it)} page couldn't be read.` : "Explained by AI from the headline and short synopses only, because the full article couldn't be read.");
   function draw({ top = false } = {}) {
     const { it, item } = cur, i = order.indexOf(it.link), next = i >= 0 ? find(order[i + 1]) : null, prev = i > 0 ? find(order[i - 1]) : null, saved = !!S.saved[it.link];
     el.innerHTML = `<div class="rd-box" role="dialog" aria-modal="true" aria-labelledby="rdTitle" tabindex="-1">
@@ -45,6 +45,8 @@ export function createReader({ S, esc, highlight, ago, find, hidePop, onRead, on
         <p class="rd-note rd-src">${basis(item, it)} <a href="${esc(it.link)}" target="_blank" rel="noopener">Read the original at ${site(it)} ↗</a></p>
         ${next || prev ? `<nav class="rd-nav">${prev ? `<button data-rd="go" data-l="${esc(prev.link)}"><small>← Previous</small>${esc(prev.headline)}</button>` : "<span></span>"}${next ? `<button data-rd="go" data-l="${esc(next.link)}" class="n"><small>Next →</small>${esc(next.headline)}</button>` : ""}</nav>` : ""}
       </div></div>`;
+    const seen = new Set(); // underline an explained term only the first time
+    el.querySelectorAll(".term").forEach((t) => { const k = t.dataset.term.toLowerCase(); seen.has(k) ? t.replaceWith(...t.childNodes) : seen.add(k); });
     if (top) { const b = el.querySelector(".rd-box"); b.scrollTop = 0; b.focus({ preventScroll: true }); }
   }
   async function show(link, day) {
@@ -64,7 +66,7 @@ export function createReader({ S, esc, highlight, ago, find, hidePop, onRead, on
     order = [...new Set([...document.querySelectorAll("#app [data-story]")].map((a) => a.dataset.story))];
     const gap = window.innerWidth - document.documentElement.clientWidth;
     document.documentElement.classList.add("rd-open"); document.body.style.paddingRight = gap ? gap + "px" : "";
-    el.hidden = false;
+    el.hidden = false; el.classList.add("in"); setTimeout(() => el.classList.remove("in"), 220);
     if (!pushed) { history.pushState({ reader: 1 }, ""); pushed = true; } // the phone's back button closes the panel
     show(link, day); return true;
   }

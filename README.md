@@ -91,6 +91,7 @@ node test/dev-server.mjs --live   # real feeds + your GEMINI_API_KEY (basic mode
 ```
 
 ## Notes
+- Every headline opens an explainer (`lib/story.mjs`, `api/story.js`, `public/reader.js`): what happened, earlier vs now, who it affects, so what. After each news build a background run writes the missing ones; a click on one that isn't ready writes it on the spot. Each is saved once in `stories/<day>.json`. Figures that aren't in the article are removed by code. It only uses free models that X Studio doesn't need.
 - Summaries and drafts are AI-written from headlines and short publisher synopses, in its own words, and always link to the original.
 - **How an X post is made:** (1) facts first: Wikipedia, good blogs with an open search feed, the article itself, World Bank data; each fact keeps its source. (2) The best free model writes, with finished posts as the standard. (3) Code checks length, every sum, every figure, quotes, robotic phrasing and advice-like wording. (4) A second model reads each post as a stranger and scores it. (5) Weak ones are rewritten once, and whatever still fails is dropped. Flash-Lite never writes posts.
 - X Studio learns by comparing each draft with what he really posted. It gets his version when he edits a post on the page, answers "Did you change it before posting?", or copies his whole X page into "Catch up from X". The site never reads X by itself: X only allows that through its paid API. Rules need proof from a real edit, can be switched off, and live in private storage (`xstudio/learn.json`), not in this repo.

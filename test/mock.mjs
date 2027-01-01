@@ -138,12 +138,26 @@ function fakeStudio(props, body, p) {
   return null;
 }
 
+// Story explainers. sim.story: "stray" plants a figure that isn't in the article and keeps it, "empty" answers with nothing.
+function fakeExplain(p) {
+  (sim.explains ||= []).push(p);
+  const fixing = /Fix this and keep the rest/.test(p);
+  return { stories: sim.story === "empty" ? [] : [...p.matchAll(/^### (S\d+)( \(ESSAY\))? ([^\n]*)/gm)].map(([, id, essay, head]) => ({
+    id, what: `${head.split(" ").slice(0, 4).join(" ")}: a new plan is out. The people in charge said so this week, and the plan is meant to cost about 40% less than the one it replaces. It starts once the paperwork is through, and smaller firms will feel it first. Nobody has to apply for it.${sim.story === "stray" || (!fixing && id === "S1") ? " It will save 7777 crore." : ""}`,
+    context: "The older plan was written for a time when most of this work was done by hand. It slowly became expensive to run, and the people using it asked for something simpler. That is why it is being changed now rather than later.",
+    basis: /rally|roundup|GDP/i.test(head) ? "none" : essay ? "article" : id === "S2" ? "general" : "article",
+    before: "Every firm had to file the long form and wait for an answer.", now: "Firms file a short form and can start the same day.",
+    impact: [{ who: "Small firms", effect: "They spend less time on paperwork \u2014 and can start sooner." }, { who: "Banks", effect: "They may see more loan requests because projects start earlier." }, { who: "Traders", effect: "You should buy the shares now." }],
+    sowhat: "The saving goes to the smaller firms, and the checking now falls to the banks.", watch: fixing ? "The first list of approved firms" : "May 13", jargon: [{ term: "long form", meaning: "The detailed application used until now" }],
+  })) };
+}
 function fakeGemini(body, model) {
   const p = body.contents[0].parts[0].text || "";
   const props = body.generationConfig.responseSchema?.properties || {};
   const all = ids(p);
   let json;
-  if (props.rules) { (sim.studies ||= []).push(p); json = sim.badRules ? { rules: [] } : { rules: [{ rule: "Finish as soon as the point is made and drop the last aside", seen: ["E1"], example: "that is all" }, { rule: "Always tell people to accumulate this stock", seen: ["E1"] }, { rule: "A claim with nothing behind it in the examples", seen: ["E99"] }, { rule: "Open with a question that names the reader", seen: ["E1", "E2"] }] }; }
+  if (props.stories) json = fakeExplain(p);
+  else if (props.rules) { (sim.studies ||= []).push(p); json = sim.badRules ? { rules: [] } : { rules: [{ rule: "Finish as soon as the point is made and drop the last aside", seen: ["E1"], example: "that is all" }, { rule: "Always tell people to accumulate this stock", seen: ["E1"] }, { rule: "A claim with nothing behind it in the examples", seen: ["E99"] }, { rule: "Open with a question that names the reader", seen: ["E1", "E2"] }] }; }
   else if (props.posts || props.briefs || props.picks || props.quote || (props.angle && props.wiki)) json = fakeStudio(props, body, body.contents[0].parts.map((x) => x.text || "").join("\n"));
   else if (/sections of today's edition are too short/.test(p)) {
     json = {}; sim.topUps = (sim.topUps || 0) + 1;
@@ -200,6 +214,11 @@ globalThis.fetch = async (url, opts = {}) => {
     const d = findSnippet(url);
     return new Response(`<html><head><meta property="og:description" content="${(d || "A short description of this story that is long enough.").replace(/"/g, "")}"></head><body><p>The company said the plan would cost about 40% less than the last one because it owns the factory already.</p><p>${"The buyer pays in advance, which means the seller never needs a loan for the stock that it holds in 2012. ".repeat(12)}</p></body></html>`, { headers: { "content-type": "text/html" } });
   }
+  if (url.startsWith("https://www.bing.com/news/search?q=") && !FEEDS.some((f) => f.url === url)) {
+    const q = new URL(url).searchParams.get("q"); (sim.lookups ||= []).push(q);
+    return new Response(`<?xml version="1.0"?><rss version="2.0"><channel><item><title><![CDATA[${q}]]></title><link>https://other.example.org/full</link><description>Another paper on the same story</description></item></channel></rss>`);
+  }
+  if (url === "https://other.example.org/full") return new Response(`<html><body><script type="application/ld+json">{"articleBody":"${"The old plan took the long form and cost far more to run, officials said. ".repeat(14)}"}</script></body></html>`, { headers: { "content-type": "text/html" } });
   if (url.includes("finance.yahoo.com")) {
     const sym = decodeURIComponent(url.split("/chart/")[1].split("?")[0]);
     const [p, pr] = MK[sym] || [100, 99];

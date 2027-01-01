@@ -460,5 +460,50 @@ const rk = rankCandidates([
 check("clear PE stories from business feeds go to the PE Desk", rk.pe?.length === 1 && rk.business?.length === 1 && rk.pe[0].link === "https://example.com/a");
 
 clearInterval(keepAlive);
+// ---------- story explainers ----------
+{
+  const St = await import("../lib/story.mjs"), { default: storyApi } = await import("../api/story.js"), { articleBody, numbersIn: nums } = await import("../lib/research.mjs"), { editionDay } = await import("../lib/day.mjs");
+  globalThis.__DC_MEMSTORE = mem; delete process.env.ALLOW_PAID_AI;
+  sim.gemini = "ok"; sim.top = null; sim.feeds = "ok"; sim.explains = [];
+  const day = editionDay(), fresh = await buildEdition({ mode: "deep", deadline: Date.now() + 60000 });
+  await writeJSON(PATHS.latest, fresh); mem.delete(PATHS.lock); mem.delete(St.storyPath(day));
+  const all = St.storiesIn(fresh), links = new Set(all.map((x) => x.link));
+  const every = [...fresh.brief, ...fresh.business, ...fresh.policy, ...fresh.global, ...fresh.ai, ...fresh.insider, ...fresh.vc.stories, ...fresh.pe.stories, ...fresh.vc.deals, ...fresh.pe.deals];
+  check("every headline on the site can be explained, each once", every.every((x) => links.has(x.link)) && links.size === all.length && all[0].link === fresh.brief[0].link, `${all.length} stories`);
+  const one = await call(storyApi, "/api/story", {}, { day, link: all[5].link });
+  const x = one.json.item;
+  check("a click gets the explainer with all three parts", one.code === 200 && x.what && x.context && x.before && x.now && x.impact.length === 2 && x.sowhat);
+  check("a figure that isn't in the article is fixed or removed", !/7777/.test(JSON.stringify(x)) && sim.explains.some((p) => /7777 is not in the material/.test(p)));
+  check("advice is taken out, dashes and bare dates too", !/buy the shares/.test(JSON.stringify(x)) && !/\u2014/.test(JSON.stringify(x)) && x.watch !== "May 13");
+  const before = sim.explains.length; const two = await call(storyApi, "/api/story", {}, { day, link: all[5].link });
+  check("opening it again costs no AI call", two.json.item.what === x.what && sim.explains.length === before);
+  check("only the site's own stories can be asked for", (await call(storyApi, "/api/story", {}, { day, link: "https://evil.example/x" })).code === 404 && (await call(storyApi, "/api/story", {}, { day: "../x", link: all[0].link })).code === 400 && sim.explains.length === before);
+  const list1 = await call(storyApi, `/api/story?day=${day}`);
+  check("the day's explainers come in one request", list1.code === 200 && !!list1.json.items[all[5].link] && /s-maxage/.test(list1.headers["Cache-Control"]));
+  await waitFor(async () => Object.keys((await St.readStories(day))?.items || {}).length === all.length, 20000);
+  const f = await St.readStories(day);
+  check("a visit starts the rest in the background, and all get written", Object.keys(f.items).length === all.length, `${Object.keys(f.items).length}/${all.length}`);
+  check("the story already written is kept as it was", f.items[all[5].link].at === x.at);
+  const calls = sim.explains.length; const again = await St.prepareStories();
+  check("nothing left to do means no AI calls", again.status === "done" && sim.explains.length === calls);
+  check("background run uses neither of the X writers' models", !Object.keys(f.usage.counts).some((m) => /helium|hydrogen|gemini-3-flash/.test(m)), Object.keys(f.usage.counts).join(", "));
+  const lock = await readJSON(PATHS.lock); check("only one background run at a time", !!lock.stories && !lock.doneAt);
+  check("the news refresh isn't blocked by it", (await call(editionApi, "/api/edition")).json._meta.refreshing === false);
+  const gone = await St.explain([all[0]], {}).then((r) => r[all[0].link]);
+  sim.story = "stray"; const s2 = (await St.explain([all[1]], {}))[all[1].link]; sim.story = null;
+  check("a figure the model insists on is cut, the rest stays", s2 && !/7777/.test(s2.what) && /40%/.test(s2.what) && !!gone);
+  sim.story = "empty"; mem.delete(St.storyPath(day)); const none = await call(storyApi, "/api/story", {}, { day, link: all[2].link }); sim.story = null;
+  check("no answer from the AI gives a clean error, not a crash", none.code === 503 && none.json.error === "failed");
+  sim.gemini = "all-quota"; const q = await call(storyApi, "/api/story", {}, { day, link: all[3].link }); sim.gemini = "ok";
+  check("out of free calls gives a clean error too", q.code === 503 && !!q.json.error);
+  await writeJSON(PATHS.archive("2026-12-01"), { ...fresh, day: "2026-12-01" });
+  check("stories from the archive work", (await call(storyApi, "/api/story", {}, { day: "2026-12-01", link: all[4].link })).code === 200);
+  const gn = await St.material({ link: "https://news.google.com/rss/articles/abc", title: "Plan replaces the long form for firms", headline: "Plan replaces the long form for firms", summary: "", why: "", source: "Paper" });
+  check("when the article can't be read, another outlet's report is used and named", gn.from === "coverage" && /long form/.test(gn.text) && gn.via, gn.via);
+  check("subscriber-only articles are left alone", articleBody('{"isAccessibleForFree":"False","articleBody":"secret text"}') === "" && articleBody('{"articleBody":"open \\"text\\" here"}') === 'open "text" here');
+  check("copied sentences are noticed", !!St.copied("he said the plan took the long form and cost far more to run today", "The old plan took the long form and cost far more to run, officials said") && !St.copied("a short new sentence of my own about the plan", "The old plan took the long form"));
+  check("a missing background makes it try again", St.problems({ what: "w ".repeat(50), context: "", basis: "none", impact: [{ who: "a", effect: "b" }], sowhat: "c" }, nums(""), "").some((p) => /context/.test(p)));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
