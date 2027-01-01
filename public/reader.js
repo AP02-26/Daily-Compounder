@@ -26,7 +26,7 @@ export function createReader({ S, esc, highlight, ago, find, hidePop, onRead, on
   }
   function body() {
     const { it, item: x, error } = cur, essay = it.section === "insider";
-    if (x) return `<section class="rd-s"><h3>${essay ? "The argument" : "What happened"}</h3><p class="rd-lead">${highlight(x.what, x.jargon)}</p></section>
+    if (x) return `<section class="rd-s"><h3>${essay ? "The argument" : "What happened"}</h3><p class="rd-lead">${highlight(x.what, x.jargon)}</p>${x.context ? `<p class="rd-lead">${highlight(x.context, x.jargon)}</p>` : ""}</section>
       ${change(x, essay)}
       <section class="rd-s"><h3>The impact</h3>${x.impact.length ? `<dl class="rd-im">${x.impact.map((i) => `<div><dt>${esc(i.who)}</dt><dd>${highlight(i.effect, x.jargon)}</dd></div>`).join("")}</dl>` : ""}
         ${x.sowhat ? `<p class="rd-so"><b>So what:</b> ${highlight(x.sowhat, x.jargon)}</p>` : ""}${x.watch ? `<p class="rd-w"><b>Watch next:</b> ${esc(x.watch)}</p>` : ""}</section>`;
