@@ -25,6 +25,9 @@
     "api/status.js": {
       "maxDuration": 30
     },
+    "api/story.js": {
+      "maxDuration": 300
+    },
     "api/deals.js": {
       "maxDuration": 30
     },
