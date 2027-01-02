@@ -490,3 +490,25 @@ select.chip{cursor:pointer;font:inherit;font-size:12.5px}
 .dod h4 a{text-decoration:none}.dod h4 a:hover{text-decoration:underline}
 @media (max-width:600px){.rd-bar{padding:8px 16px}.rd-x span{display:none}.rd-x{font-size:20px;min-width:40px}.rd-in{padding:20px 18px 36px}.rd-in h2{font-size:23px;margin-bottom:18px}.rd-ch{grid-template-columns:1fr}.rd-im>div{grid-template-columns:1fr;gap:2px}.rd-nav{grid-template-columns:1fr}.rd-nav>span{display:none}.rd-nav .n{grid-column:1;text-align:left;order:-1}.acts{flex-wrap:wrap}}
 @media (prefers-reduced-motion:reduce){.rd.in .rd-box{animation:none}}
+
+/* ---------- a post for X, inside the story panel ---------- */
+.sx{margin-top:34px;padding-top:24px;border-top:1px solid var(--line)}
+.sx-p{font-size:14.5px;line-height:1.55;color:#41464C;margin-bottom:12px!important}
+.sx-sizes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sx-size{text-align:left;padding:13px 15px;border:1px solid var(--ink);border-radius:12px;background:var(--card);color:var(--ink);min-height:64px}
+.sx-size:hover{background:var(--soft)}
+.sx-size b{display:block;font-size:15px}.sx-size span{font-size:13px;color:var(--muted)}
+.sx-take{width:100%;margin-top:10px;padding:11px 13px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:14px;background:var(--card);color:var(--ink)}
+.sx .xnote{margin:0 0 12px}
+.sx-tabs{display:inline-flex;gap:4px;padding:4px;margin-bottom:10px;border-radius:10px;background:var(--soft)}
+.sx-tabs button{border:0;background:none;padding:7px 14px;border-radius:7px;font-weight:600;font-size:13.5px;color:var(--muted)}
+.sx-tabs .on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.sx-card{border:1px solid var(--line);border-radius:14px;margin-bottom:12px}.sx-card .xp{border:0;margin:0}
+.sx-angles{margin-top:18px}.sx-angles>b,.sx-again>b{display:block;font-size:14px;margin-bottom:8px}
+.sx-angles button{display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;background:none;padding:11px 14px;margin-top:8px;color:var(--ink)}
+.sx-angles button:hover{background:var(--soft)}
+.sx-angles button b{display:block;font-size:14px}.sx-angles button span{display:block;margin-top:2px;font-size:13.5px;line-height:1.45;color:#50565C}
+.sx-again{margin-top:20px}.sx-again .btn{margin-right:8px}
+.sx-pin{padding:16px;border-radius:12px;background:var(--soft)}.sx-pin label{display:block;font-weight:600;font-size:14px;margin-bottom:10px}
+.sx .rd-wait{margin-top:4px;align-items:flex-start}.sx .rd-wait .spin{margin-top:3px}
+@media (max-width:600px){.sx-sizes{grid-template-columns:1fr}.sx-size{min-height:0}}

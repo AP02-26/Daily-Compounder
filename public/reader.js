@@ -1,6 +1,6 @@
 // The story panel: click any headline and it opens with what happened, what changed and who it affects.
 // The link to the original article is always there. Ctrl/Cmd-click or a middle click still opens the article directly.
-export function createReader({ S, esc, highlight, ago, find, hidePop, onRead, onSave }) {
+export function createReader({ S, esc, highlight, ago, find, hidePop, onRead, onSave, post = () => "", onDraw = () => {} }) {
   const days = {};            // { day: { link: explainer } }
   const asked = new Map();    // stories being written right now
   let el = null, cur = null, order = [], from = null, pushed = false;
@@ -42,11 +42,13 @@ export function createReader({ S, esc, highlight, ago, find, hidePop, onRead, on
       <div class="rd-in"><div class="src">${NAME[it.section] ? `<span class="kind">${NAME[it.section]}</span>` : ""}<b>${esc(it.source || "")}</b>${it.published ? `<span>· ${ago(it.published)}</span>` : ""}</div>
         <h2 id="rdTitle">${esc(it.headline)}</h2>
         ${body()}
+        ${item || cur.error ? post(it, cur.day) : ""}
         <p class="rd-note rd-src">${basis(item, it)} <a href="${esc(it.link)}" target="_blank" rel="noopener">Read the original at ${site(it)} ↗</a></p>
         ${next || prev ? `<nav class="rd-nav">${prev ? `<button data-rd="go" data-l="${esc(prev.link)}"><small>← Previous</small>${esc(prev.headline)}</button>` : "<span></span>"}${next ? `<button data-rd="go" data-l="${esc(next.link)}" class="n"><small>Next →</small>${esc(next.headline)}</button>` : ""}</nav>` : ""}
       </div></div>`;
     const seen = new Set(); // underline an explained term only the first time
     el.querySelectorAll(".term").forEach((t) => { const k = t.dataset.term.toLowerCase(); seen.has(k) ? t.replaceWith(...t.childNodes) : seen.add(k); });
+    onDraw();
     if (top) { const b = el.querySelector(".rd-box"); b.scrollTop = 0; b.focus({ preventScroll: true }); }
   }
   async function show(link, day) {
@@ -90,8 +92,9 @@ export function createReader({ S, esc, highlight, ago, find, hidePop, onRead, on
   }
   document.addEventListener("keydown", (e) => {
     if (!el || el.hidden) return;
-    if (e.key === "Escape") { if (!document.querySelector("#pop").hidden) return; e.preventDefault(); close(); }
-    if (e.key === "Tab") { const f = [...el.querySelectorAll("button,a[href],[tabindex='0']")], a = document.activeElement; if (!f.length) return; if (e.shiftKey && (a === f[0] || a.classList.contains("rd-box"))) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); } }
+    if (e.key === "Escape") { if (!document.querySelector("#pop").hidden || /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName)) return; // leaving a box he is typing in shouldn't lose it
+      e.preventDefault(); close(); }
+    if (e.key === "Tab") { const f = [...el.querySelectorAll("button,a[href],input,textarea,summary,[tabindex='0']")], a = document.activeElement; if (!f.length) return; if (e.shiftKey && (a === f[0] || a.classList.contains("rd-box"))) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); } }
   }, true);
   return { open, load, plainClick };
 }

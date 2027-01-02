@@ -509,5 +509,34 @@ clearInterval(keepAlive);
   check("a missing background makes it try again", St.problems({ what: "w ".repeat(50), context: "", basis: "none", impact: [{ who: "a", effect: "b" }], sowhat: "c" }, nums(""), "").some((p) => /context/.test(p)));
 }
 
+// ---------- a news story turned into an X post ----------
+{
+  const St = await import("../lib/story.mjs"), { editionDay } = await import("../lib/day.mjs"), { cleanAngle } = await import("../lib/xstory.mjs"), Lk = await import("../lib/lock.mjs");
+  globalThis.__DC_MEMSTORE = mem; sim.gemini = "ok"; sim.stubborn = false; sim.liar = false; sim.top = null; delete process.env.STUDIO_PIN;
+  const day = editionDay(), ed = await readJSON(PATHS.latest), story = St.storiesIn(ed)[3], post = (b) => call(xApi, "/api/xstudio", {}, { action: "story", day, link: story.link, ...b });
+  const reset = async () => { const s0 = (await readJSON("xstudio/state.json")) || {}; await writeJSON("xstudio/state.json", { ...s0, asks: 0, usage: null }); sim.xstory = []; sim.xPrompts = []; };
+  await reset();
+  const a = await post({ size: "short" }), p = a.json.batch?.posts || [];
+  check("one tap writes a single post and a two-part version", a.json.status === "ok" && p.length === 2 && p[0].parts.length === 1 && p[1].parts.length === 2, p.map((x) => x.parts.length).join(" and "));
+  check("the sceptic's choice is used, not the first idea", p[0].an === "Angle south" && /He|sceptic/.test(sim.xPrompts[0]) && /A sceptic in the industry says/.test(sim.xPrompts[0]));
+  check("other angles come back to choose from", p[0].angles.length >= 2 && p[0].angles[0].title === "Angle south" && !!p[0].claim);
+  check("the writer is told not to summarise and to keep sizes honest", /This is an argument, not a report/.test(sim.xPrompts[0]) && /How big the change really is/.test(sim.xPrompts[0]));
+  check("posts remember their story, and so does the planner", p.every((x) => x.src === story.link && x.topic === "s:" + story.link) && (await readJSON("xstudio/state.json")).history.some((h) => h.topic === "s:" + story.link));
+  check("first-draft faults are gone", !/[\u2014]|here's why|Speed wins/.test(p.map((x) => x.parts.join(" ")).join(" ")));
+  await reset(); const b = await post({ size: "long" });
+  check("the long version is a real thread within the limit", b.json.batch.posts.length === 1 && b.json.batch.posts[0].parts.length >= 5 && b.json.batch.posts[0].parts.every((t) => xlen(t) <= 280), b.json.batch.posts[0].parts.length + " parts");
+  await reset(); const c = await post({ size: "short", angle: p[0].angles[1] });
+  check("picking another angle skips the thinking and uses that one", c.json.batch.posts[0].an === p[0].angles[1].title && !sim.xstory.some((x) => /Find the three angles/.test(x)));
+  await reset(); await post({ size: "short", take: "Malls win" }); check("his own take leads", sim.xstory.some((x) => /HIS OWN TAKE: "Malls win"/.test(x)) && /In his own words: "Malls win"/.test(sim.xPrompts[0]));
+  await reset(); sim.invents = true; const d = await post({ size: "short" }); sim.invents = false;
+  check("a sentence no source shows is pointed out to him", d.json.batch.posts.some((x) => /Every port/.test((x.unsure || []).join(" "))));
+  await reset(); sim.dull = true; await post({ size: "short" }); sim.dull = false; check("a mildly interesting draft makes it try the next angle", new Set(sim.xPrompts.map((x) => (x.match(/His claim: ([^\n]*)/) || [])[1])).size >= 2);
+  await reset(); sim.advice = true; const adv = await post({ size: "short" }); sim.advice = false; check("an angle that is investment advice never gets written", adv.json.status === "failed" && !sim.xPrompts.length);
+  check("a failed try isn't counted", (await readJSON("xstudio/state.json")).asks === 0);
+  check("only the site's own stories", (await post({ link: "https://evil.example/x" })).json.status === "unknown" && (await post({ day: "nope" })).code === 400);
+  check("an angle from the browser is cut to size", cleanAngle({ title: "x".repeat(500), claim: "c".repeat(900), chain: ["one step", "two step"], wiki: Array(40).fill("W") }).claim.length === 320 && cleanAngle({ claim: "a claim here", chain: [] }) === null);
+  process.env.STUDIO_PIN = "0000"; await reset(); const n = sim.xPrompts.length; check("locked: no code, no post", (await post({ size: "short" })).code === 401 && sim.xPrompts.length === n); delete process.env.STUDIO_PIN;
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
