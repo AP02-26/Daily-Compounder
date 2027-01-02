@@ -1,12 +1,13 @@
 // GET  /api/xstudio            -> today's posts, what's been posted, refreshes left (?lib=1 adds the library). Starts the
 //                                 day's writing if it is due.   ?poll=1 -> progress only.   ?day=YYYY-MM-DD -> an earlier day
 // POST /api/xstudio            -> { action: "refresh", types?, steer? } | { action: "ask", topic, image } | { action: "rework", post, how, note? }
+//                                 | { action: "story", day, link, size: short|long, take?, angle? }
 //                                 | { action: "marks", marks: [...] } | { action: "voice", text } | { action: "unlock", pin } | { action: "morning" }
 //                                 | { action: "mine", id, before, text | asIs } | { action: "import", text, handle } | { action: "rule", op, id | text }
 // Uses the free Gemini key only. Locked: everything except "unlock" and "morning" needs a pass (see lib/lock.mjs).
 import { waitUntil } from "@vercel/functions";
 import { readJSON, storeMode, PATHS } from "../lib/store.mjs";
-import { readState, publicState, statusOf, dayPosts, startX, askX, reworkX, feedback, saveVoice, mineX, importX, ruleX, studyX, morningDue, running } from "../lib/xstudio.mjs";
+import { readState, publicState, statusOf, dayPosts, startX, askX, storyX, reworkX, feedback, saveVoice, mineX, importX, ruleX, studyX, morningDue, running } from "../lib/xstudio.mjs";
 import { lockOn, lockReady, passOK, unlock } from "../lib/lock.mjs";
 import { editionDay } from "../lib/day.mjs";
 import { TYPES, MORNING } from "../lib/xplan.mjs";
@@ -37,6 +38,10 @@ export default async function handler(req, res) {
         return res.status(200).json(await startX({ mode: "refresh", types: types?.length ? types : null, steer, waitUntil }));
       }
       if (b.action === "ask") { const job = askX({ topic: b.topic, key: String(b.key || "").slice(0, 60), image: b.image !== false }); waitUntil(job); return res.status(200).json(await job); }
+      if (b.action === "story") {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(b.day || "") || typeof b.link !== "string" || b.link.length > 3000) return res.status(400).json({ status: "bad-request" });
+        const job = storyX({ day: b.day, link: b.link, size: b.size, take: b.take, angle: b.angle, log: (m) => console.log("[story post]", m) }); waitUntil(job); return res.status(200).json(await job);
+      }
       if (b.action === "rework") return res.status(200).json(await reworkX(b));
       if (b.action === "voice") return lockOn() ? res.status(200).json(await saveVoice(b.text)) : res.status(403).json({ status: "needs-lock" });
       // What he really posted. Only behind the lock, because it holds his drafts and habits.
