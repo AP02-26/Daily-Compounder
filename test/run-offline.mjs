@@ -534,6 +534,8 @@ clearInterval(keepAlive);
   await reset(); sim.advice = true; const adv = await post({ size: "short" }); sim.advice = false; check("an angle that is investment advice never gets written", adv.json.status === "failed" && !sim.xPrompts.length);
   check("a failed try isn't counted", (await readJSON("xstudio/state.json")).asks === 0);
   check("only the site's own stories", (await post({ link: "https://evil.example/x" })).json.status === "unknown" && (await post({ day: "nope" })).code === 400);
+  { const { unhang } = await import("../lib/xstory.mjs"), h = unhang(["First point.\n\nThey get shops to:", "Record sales every day."]); check("no part ends on a colon with its list in the next", h[0] === "First point." && /^They get shops to:\n\nRecord/.test(h[1]) && !/:$/.test(unhang(["They get shops to:", "x".repeat(270)])[0]), h.join(" | ").replace(/\n+/g, " / ")); }
+  await reset(); sim.thin = true; const th = await post({ size: "short" }); sim.thin = false; check("a single post with nothing new is left out when the two-part one is better", th.json.batch.posts.length === 1 && th.json.batch.posts[0].parts.length === 2);
   check("an angle from the browser is cut to size", cleanAngle({ title: "x".repeat(500), claim: "c".repeat(900), chain: ["one step", "two step"], wiki: Array(40).fill("W") }).claim.length === 320 && cleanAngle({ claim: "a claim here", chain: [] }) === null);
   process.env.STUDIO_PIN = "0000"; await reset(); const n = sim.xPrompts.length; check("locked: no code, no post", (await post({ size: "short" })).code === 401 && sim.xPrompts.length === n); delete process.env.STUDIO_PIN;
 }

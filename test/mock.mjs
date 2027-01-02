@@ -147,7 +147,7 @@ function fakeStoryPost(props, p) {
   (sim.xstory ||= []).push(p);
   if (props.obvious) return { obvious: "It gets cheaper.", best: 1, angles: sim.advice ? [0, 1, 2].map((i) => ({ ...ANGLE(i), claim: "You should buy the stock now because it is undervalued." })) : [0, 1, 2].map((i) => ANGLE(i, /He has these angles already/.test(p) ? " again" : "")) };
   if (props.angles) return { best: 2, angles: [...p.matchAll(/^(\d)\. /gm)].map((m) => ({ n: Number(m[1]), holds: sim.poor ? 2 : m[1] === "2" ? 5 : 3, fresh: m[1] === "2" ? 5 : 3, flaw: "It may take longer.", repair: `Worded with care, claim ${m[1]} still holds for the smaller shops.` })) };
-  if (props.reads) return { reads: [...p.matchAll(/^### (P\d+)/gm)].map((m) => ({ key: m[1], hook: 4, fresh: sim.dull ? 3 : 4, chain: 4, clear: 5, human: 4, unsupported: [], generic: [], fix: "Say who pays." })) };
+  if (props.reads) return { reads: [...p.matchAll(/^### (P\d+)/gm)].map((m) => ({ key: m[1], hook: 4, fresh: sim.thin && !p.slice(m.index + 4, (p.indexOf("\n###", m.index + 4) + 1 || p.indexOf("FACTS:")) ).includes("\n~\n") ? 2 : sim.dull ? 3 : 4, chain: 4, clear: 5, human: 4, unsupported: [], generic: [], fix: "Say who pays." })) };
   if (props.checks) return { checks: [...p.split("SENTENCES")[1].matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), kind: /Every port in the country/.test(m[2]) ? "unproven" : "fact", why: "1" })) };
 }
 // Story explainers. sim.story: "stray" plants a figure that isn't in the article and keeps it, "empty" answers with nothing.

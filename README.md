@@ -91,6 +91,7 @@ node test/dev-server.mjs --live   # real feeds + your GEMINI_API_KEY (basic mode
 ```
 
 ## Notes
+- "Post this on X" under an explainer (`lib/xstory.mjs`, action `story` in `api/xstudio.js`): finds several angles with their second- and third-order consequences, has a sceptic attack them, researches the one that survives, then two models write and every sentence is checked against the sources. Short (1 post and a 2-part version) or a 5 to 7 part thread. Needs the X Studio code.
 - Every headline opens an explainer (`lib/story.mjs`, `api/story.js`, `public/reader.js`): what happened, earlier vs now, who it affects, so what. After each news build a background run writes the missing ones; a click on one that isn't ready writes it on the spot. Each is saved once in `stories/<day>.json`. Figures that aren't in the article are removed by code. It only uses free models that X Studio doesn't need.
 - Summaries and drafts are AI-written from headlines and short publisher synopses, in its own words, and always link to the original.
 - **How an X post is made:** (1) facts first: Wikipedia, good blogs with an open search feed, the article itself, World Bank data; each fact keeps its source. (2) The best free model writes, with finished posts as the standard. (3) Code checks length, every sum, every figure, quotes, robotic phrasing and advice-like wording. (4) A second model reads each post as a stranger and scores it. (5) Weak ones are rewritten once, and whatever still fails is dropped. Flash-Lite never writes posts.
