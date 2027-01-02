@@ -33,6 +33,9 @@
     },
     "api/afternoon.js": {
       "maxDuration": 300
+    },
+    "api/storyxlab.js": {
+      "maxDuration": 300
     }
   },
   "crons": [
