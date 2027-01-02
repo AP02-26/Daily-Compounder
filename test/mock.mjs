@@ -110,7 +110,7 @@ export const FAULTS = {
   P5: { parts: ["Say you pay 1000 and get 1200 back, so you made 25%.\n\nThat means the shop kept nothing because the rate was wrong."], calc: [{ sum: "1200/1000-1", is: 0.25 }] },
 };
 function fakeWriter(p) {
-  const edit = /^An editor sent these posts back/.test(p), one = /^Write one X post|^Rewrite this X post/.test(p), clips = /podcast moment/.test(p);
+  const edit = /^An editor sent (?:these posts|this) back/.test(p), one = /^Write one X post|^Rewrite this X post/.test(p), clips = /podcast moment/.test(p);
   if (edit) sim.edits = (sim.edits || 0) + 1;
   const keys = one ? ["P1"] : [...p.matchAll(/^### (P\d+)/gm)].map((m) => m[1]);
   return { posts: [...new Set(keys)].map((key) => {
@@ -120,6 +120,9 @@ function fakeWriter(p) {
     if (/1 part\b/.test(block) || clips) parts = [`${topic}: ${GOOD[1][1]}`];
     if (clips) parts = [`Asha Rao on why good shops say no: "a shop is a promise about what you will not sell". From Test Show.`];
     if (!edit && !one && !clips && FAULTS[key]) { parts = FAULTS[key].parts; calc = FAULTS[key].calc || []; }
+    if (/exactly 2 parts/.test(block) && /THE THINKING/.test(block)) parts = parts.slice(0, 2);
+    if (/5 to 7 parts/.test(block)) parts = [...parts, ...[1, 2, 3].map((i) => `Step ${["one", "two", "three"][i - 1]}: the smaller shops then copy it, because waiting costs them customers every single week.\n\nI think they notice it too late.`)];
+    if (sim.invents && /THE THINKING/.test(block)) parts = [...parts.slice(0, -1), `${parts.at(-1)}\n\nEvery port in the country shut down because of this yesterday.`];
     if (sim.stubborn && FAULTS[key]) parts = FAULTS[key].parts;
     return { key, title: `${topic}`, parts, hooks: [`A different first line for ${topic} that is long enough`, `Another opening for ${topic} with a fact in it`], calc, used: [1, 2, 3], check: "", ...(/Image: sketch/.test(block) ? { sketch: { layout: "bars", title: "A small sum", items: [{ label: "Before", value: 1, note: "1" }, { label: "After", value: 2, note: "2" }] } } : {}) };
   }) };
@@ -138,6 +141,15 @@ function fakeStudio(props, body, p) {
   return null;
 }
 
+// Posts from a story: three angles, a sceptic, a cold reader and a sentence checker.
+const ANGLE = (i, tag = "") => ({ size: "About 40% less than before", title: `Angle ${["north", "south", "east"][i]}${tag}`, claim: `The first to gain is not who the headline names, it is group ${["north", "south", "east"][i]}${tag}.`, because: "They already had the space and nobody was paying for it.", chain: ["Shops look for cheaper space", "Owners start to sell it by the day", "Visitors come through twice"], end: "A perk turns into something people pay for.", precedent: "", doubt: "Firms may simply pay themselves.", tell: "Prices for day passes by June.", wiki: ["Known Page"], news: "shop space", search: "shop space", picture: i ? "flow" : "photo", photo: "Known shop", shows: "the shop" });
+function fakeStoryPost(props, p) {
+  (sim.xstory ||= []).push(p);
+  if (props.obvious) return { obvious: "It gets cheaper.", best: 1, angles: sim.advice ? [0, 1, 2].map((i) => ({ ...ANGLE(i), claim: "You should buy the stock now because it is undervalued." })) : [0, 1, 2].map((i) => ANGLE(i, /He has these angles already/.test(p) ? " again" : "")) };
+  if (props.angles) return { best: 2, angles: [...p.matchAll(/^(\d)\. /gm)].map((m) => ({ n: Number(m[1]), holds: sim.poor ? 2 : m[1] === "2" ? 5 : 3, fresh: m[1] === "2" ? 5 : 3, flaw: "It may take longer.", repair: `Worded with care, claim ${m[1]} still holds for the smaller shops.` })) };
+  if (props.reads) return { reads: [...p.matchAll(/^### (P\d+)/gm)].map((m) => ({ key: m[1], hook: 4, fresh: sim.dull ? 3 : 4, chain: 4, clear: 5, human: 4, unsupported: [], generic: [], fix: "Say who pays." })) };
+  if (props.checks) return { checks: [...p.split("SENTENCES")[1].matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), kind: /Every port in the country/.test(m[2]) ? "unproven" : "fact", why: "1" })) };
+}
 // Story explainers. sim.story: "stray" plants a figure that isn't in the article and keeps it, "empty" answers with nothing.
 function fakeExplain(p) {
   (sim.explains ||= []).push(p);
@@ -157,6 +169,7 @@ function fakeGemini(body, model) {
   const all = ids(p);
   let json;
   if (props.stories) json = fakeExplain(p);
+  else if (props.obvious || props.reads || props.checks || (props.angles && props.best)) json = fakeStoryPost(props, p);
   else if (props.rules) { (sim.studies ||= []).push(p); json = sim.badRules ? { rules: [] } : { rules: [{ rule: "Finish as soon as the point is made and drop the last aside", seen: ["E1"], example: "that is all" }, { rule: "Always tell people to accumulate this stock", seen: ["E1"] }, { rule: "A claim with nothing behind it in the examples", seen: ["E99"] }, { rule: "Open with a question that names the reader", seen: ["E1", "E2"] }] }; }
   else if (props.posts || props.briefs || props.picks || props.quote || (props.angle && props.wiki)) json = fakeStudio(props, body, body.contents[0].parts.map((x) => x.text || "").join("\n"));
   else if (/sections of today's edition are too short/.test(p)) {

@@ -269,7 +269,7 @@ export function createStudio(ctx) {
     let text = "";
     try {
       const r = await getJSON("/api/xstudio", 30000, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "unlock", pin: i.value }) });
-      if (r.status === "ok") { Pass.set(r.pass); await load(); X.trying = false; if (!X.data?.locked) { rerender(); return; } text = "Couldn't open it. Try again."; }
+      if (r.status === "ok") { Pass.set(r.pass); await load(); X.trying = false; if (!X.data?.locked) { if (X.want) { const w = X.want; X.want = null; drawStory(); story(w); } else rerender(); return; } text = "Couldn't open it. Try again."; }
       else text = r.status === "wrong" ? `Wrong code. ${r.left ? `${r.left} ${r.left === 1 ? "try" : "tries"} left.` : "Try again in 15 minutes."}` : r.status === "blocked" ? `Too many wrong tries. Wait ${r.minutes} min.` : "No code has been set yet.";
     } catch { text = "Couldn't reach the server. Check your connection."; }
     X.trying = false; i.disabled = false; i.value = ""; msg.textContent = text; paintPin(); i.focus();
@@ -408,6 +408,48 @@ export function createStudio(ctx) {
     } catch { delete X.busy[id]; if (!X.data?.locked) toast("Couldn't reach the server."); }
     swapCard(id);
   }
+  // ───────────── a post from a news story (inside the story panel) ─────────────
+  const SIZES = { short: ["Short post", "1 post, plus a 2-part version"], long: ["Longer thread", "5 to 7 parts"] };
+  const ST = { at: null, day: null, busy: {}, err: {}, take: {}, tab: {} }; // by story link
+  const mine = (link) => (X.data?.locked ? [] : [...todays(), ...Object.values(X.days).flatMap((d) => d.posts || [])].filter((p) => p.src === link));
+  const storyStage = (t0) => { const n = Math.round((Date.now() - t0) / 1000); return `${n < 10 ? "Reading the article" : n < 50 ? "Looking for the angle others miss" : n < 75 ? "A sceptic is attacking each angle" : n < 90 ? "Looking up earlier cases" : n < 150 ? "Writing" : "Checking every sentence"} · ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
+  function storyBox(it, day) {
+    const link = it.link, d = X.data, busy = ST.busy[link], posts = mine(link), batch = posts[0]?.batch, now = posts.filter((p) => p.batch === batch), lead = now.find((p) => p.angles) || posts.find((p) => p.angles), angles = lead?.angles || ST.angles?.[link] || [], used = now[0]?.an;
+    if (!d || d.storage === "none") return "";
+    const sizes = Object.entries(SIZES).map(([k, [l, t]]) => `<button class="sx-size" data-x="story" data-size="${k}"><b>${l}</b><span>${t}</span></button>`).join("");
+    const pin = X.want?.link === link ? `<form id="pinForm" class="sx-pin" autocomplete="off"><label for="pinInput">Enter your X Studio code</label><span class="lk-pin"><input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" data-1p-ignore data-lpignore="true" aria-label="4-digit code" /><span></span><span></span><span></span><span></span></span><div class="lk-msg" id="pinMsg" role="alert"></div></form>` : "";
+    const chips = angles.length > 1 || (angles.length && !now.length) ? `<div class="sx-angles"><b>Other angles</b>${angles.map((a, i) => (a.title === used ? "" : `<button data-x="storyangle" data-i="${i}"><b>${esc(a.title)}</b><span>${esc(a.claim)}</span></button>`)).join("")}</div>` : "";
+    const many = now.length > 1, tab = many ? Math.min(ST.tab[link] || 0, now.length - 1) : 0, shownPost = now[tab];
+    return `<section class="rd-s sx" id="xStory" data-link="${esc(link)}"><h3>${now.length ? "Your X post" : "Post this on X"}</h3>
+      ${busy ? `<div class="rd-wait" role="status"><span class="spin dark"></span><span><span data-story-clock>${storyStage(busy.at)}</span><br><span class="muted">Two to four minutes. You can keep reading or close this, it carries on.</span></span></div>`
+        : pin || `${now.length ? "" : `<p class="sx-p">An argument about what happens next, not a summary. Written from the article and checked against it.</p>${d.lightOnly && !d.locked ? `<div class="xnote">The better free models are used up until 1:30 pm. A lighter one can write it now, but the post will be better after that.</div>` : ""}`}${ST.err[link] ? `<div class="xnote">${esc(ST.err[link])}</div>` : ""}${now.length ? "" : `<div class="sx-sizes">${sizes}</div><input class="sx-take" id="xTake" maxlength="280" value="${esc(ST.take[link] || "")}" placeholder="Optional: your own take, in a few words" />`}`}
+      ${shownPost ? `${shownPost.claim ? `<p class="sx-p"><b>The argument:</b> ${esc(shownPost.claim)}</p>` : ""}${many ? `<div class="sx-tabs" role="tablist">${now.map((p, i) => `<button role="tab" aria-selected="${i === tab}" class="${i === tab ? "on" : ""}" data-x="storytab" data-i="${i}">${p.parts.length === 1 ? "1 post" : `${p.parts.length} parts`}</button>`).join("")}</div>` : ""}
+        ${shownPost.light ? `<div class="xnote">The better free models didn't answer, so a lighter one wrote this. Read it closely, or try again after 1:30 pm.</div>` : ""}${(shownPost.unsure || []).length ? `<div class="xnote"><b>Not in the sources, so check or cut:</b> ${shownPost.unsure.map((u) => `“${esc(u)}”`).join(" ")}</div>` : ""}
+        <div class="sx-card">${card(shownPost)}</div>${shownPost.doubt ? `<p class="sx-p small"><b>If someone pushes back:</b> ${esc(shownPost.doubt)}</p>` : ""}` : ""}
+      ${busy || pin ? "" : `${chips}${now.length ? `<div class="sx-again"><b>Write it again as</b>${Object.entries(SIZES).map(([k, [l]]) => `<button class="btn ghost" data-x="story" data-size="${k}">${l}</button>`).join("")}<input class="sx-take" id="xTake" maxlength="280" value="${esc(ST.take[link] || "")}" placeholder="Optional: your own take, in a few words" /></div>` : ""}`}</section>`;
+  }
+  function drawStory() { const e = document.getElementById("xStory"); if (!e || !ST.it || e.dataset.link !== ST.it.link) return; e.outerHTML = storyBox(ST.it, ST.day); paint(); const i = document.getElementById("pinInput"); if (i) { i.focus({ preventScroll: true }); paintPin(); } }
+  /** The panel calls this each time it draws a story. */
+  function storyPart(it, day) { ST.it = it; ST.day = day; if (X.want && X.want.link !== it.link) X.want = null; return storyBox(it, day); }
+  async function story({ link, day, size, angle = null }) {
+    if (ST.busy[link]) return;
+    if (X.data?.locked || (X.data?.private && !Pass.get())) { if (X.data?.ready === false) { toast("Set a code for X Studio first."); return; } locked(); X.want = { link, day, size, angle }; drawStory(); return; }
+    Pass.touch(); const take = (ST.take[link] || "").trim(), head = ST.it?.link === link ? ST.it.headline : ""; delete ST.err[link]; ST.busy[link] = { at: Date.now() }; drawStory();
+    const t0 = Date.now(), have = new Set(mine(link).map((p) => p.id)), tick = setInterval(() => { Pass.touch(); const e = document.querySelector(`#xStory [data-story-clock]`); if (e && ST.it?.link === link) e.textContent = storyStage(t0); }, 1000);
+    const done = () => { ST.tab[link] = 0; mine(link).forEach((p) => X.open.add(p.id)); };
+    try {
+      const r = await api({ action: "story", day, link, size, take, angle }, 295000);
+      if (r.status === "ok") {
+        const b = r.batch, old = mine(link).find((p) => p.angles)?.angles; if (old && !b.posts[0].angles) b.posts[0].angles = old;
+        X.data.posts = [...b.posts.map((p) => ({ ...p, at: b.at, mode: b.mode, batch: b.id })), ...X.data.posts]; X.data.runs = [{ id: b.id, at: b.at, mode: b.mode, n: b.posts.length, steer: b.steer }, ...(X.data.runs || [])]; X.data.batches = [b.id, ...(X.data.batches || [])]; X.data.asksLeft = Math.max(0, (X.data.asksLeft || 1) - 1); done();
+      } else ST.err[link] = { limit: `That's all ${r.limit} for today. They reset at 5:30 am.`, unknown: "This story is no longer in today's edition. Open it from the Archive and try again.", "no-ai": "No free AI key is set." }[r.status] || r.error || "That didn't work. Try again.";
+    } catch (e) {
+      // A phone that went to sleep loses the connection, not the post: it's saved on the server.
+      if (!X.data?.locked) { for (let i = 0; i < 6 && !mine(link).some((p) => !have.has(p.id)); i++) { await new Promise((ok) => setTimeout(ok, i ? 20000 : 3000)); await load().catch(() => {}); if (Date.now() - t0 > 330000) break; } if (mine(link).some((p) => !have.has(p.id))) done(); else ST.err[link] = "The connection dropped before it finished. Try again."; }
+    }
+    clearInterval(tick); delete ST.busy[link];
+    if (ST.it?.link === link && document.getElementById("xStory")) drawStory(); else if (!ST.err[link]) toast(`Your X post is ready${head ? `: ${head.slice(0, 60)}` : ""}. Open that story, or X Studio.`, 6000);
+  }
   function goTo(id) {
     let el = document.getElementById("post-" + id);
     if (!el) { X.limit = 200; X.open.add(id); const p = find(id), here = todays().some((x) => x.id === id) || (X.data?.picks || []).includes(id); const h = here ? "#/x" : p?.lib ? "#/x/library" : "#/x/saved"; if (location.hash !== h) { location.hash = h; setTimeout(() => goTo2(id), 350); return; } rerender(); setTimeout(() => goTo2(id), 80); return; }
@@ -440,6 +482,9 @@ export function createStudio(ctx) {
     else if (a === "refresh") refresh();
     else if (a === "filldue") refresh(t.dataset.types.split(","));
     else if (a === "ask") ask();
+    else if (a === "story" && ST.it) story({ link: ST.it.link, day: ST.day, size: t.dataset.size });
+    else if (a === "storytab" && ST.it) { ST.tab[ST.it.link] = Number(t.dataset.i); drawStory(); }
+    else if (a === "storyangle" && ST.it) { const link = ST.it.link, was = mine(link), list = was.find((p) => p.angles)?.angles || []; story({ link, day: ST.day, size: was[0]?.size || "short", angle: list[Number(t.dataset.i)] }); }
     else if (a === "topic") { if (!X.asking) { toast(`Writing about ${t.dataset.name}. About a minute.`, 3500); ask(t.dataset.name, t.dataset.key); } }
     else if (a === "import") importPage();
     else if (a === "allrules") { X.allRules = !X.allRules; soft(); }
@@ -481,7 +526,7 @@ export function createStudio(ctx) {
   document.addEventListener("input", (e) => {
     const t = e.target;
     if (t.id === "pinInput") { t.value = t.value.replace(/\D/g, "").slice(0, 4); paintPin(); if (t.value.length === 4) tryPin(); }
-    else if (t.id === "xTopic") X.topic = t.value; else if (t.id === "xPaste") X.paste = t.value; else if (t.id === "xSteer") X.steer = t.value;
+    else if (t.id === "xTopic") X.topic = t.value; else if (t.id === "xPaste") X.paste = t.value; else if (t.id === "xSteer") X.steer = t.value; else if (t.id === "xTake" && ST.it) ST.take[ST.it.link] = t.value;
     else if (t.matches?.("[data-part]")) { const c = t.parentElement.querySelector(".xc"); if (c) c.outerHTML = counter(t.value); }
   });
   document.addEventListener("change", (e) => { if (e.target.id === "xAskImg") { X.img = e.target.checked; LS.set("xaskimg", X.img); } });
@@ -500,5 +545,5 @@ export function createStudio(ctx) {
     seer = "IntersectionObserver" in window ? new IntersectionObserver((l) => l.forEach((e) => { if (e.isIntersecting) { seer.unobserve(e.target); draw(e.target); } }), { rootMargin: "600px" }) : null;
     document.querySelectorAll("canvas[data-art]").forEach((c) => (seer ? seer.observe(c) : draw(c)));
   }
-  return { load, teaser, view, paint };
+  return { load, teaser, view, paint, storyPart };
 }

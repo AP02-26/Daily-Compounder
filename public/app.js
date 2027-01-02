@@ -338,7 +338,7 @@ function quizHTML(lesson, ctx) {
 const currentRoute = () => location.hash.replace(/^#\/?/, "").split("/")[0];
 const studio = createStudio({ S, LS, esc, toast, getJSON, fmtTime, fmtDate, ago, rerender: () => route() });
 const reader = createReader({
-  S, esc, highlight, ago, find: findStory, hidePop: () => hidePop(),
+  S, esc, highlight, ago, find: findStory, hidePop: () => hidePop(), post: (it, day) => studio.storyPart(it, day), onDraw: () => studio.paint(),
   onRead: (k) => { S.read.add(k); persist(); document.querySelectorAll(`.story[data-key="${CSS.escape(k)}"]`).forEach((x) => { x.classList.add("read"); const b = x.querySelector("[data-read]"); if (b) b.textContent = "Mark unread"; }); },
   onSave: (it, day) => { toggleSave(it.link, it, day); document.querySelectorAll(`[data-save="${CSS.escape(it.link)}"]`).forEach((b) => { b.classList.toggle("on", !!S.saved[it.link]); b.textContent = S.saved[it.link] ? "★ Saved" : "☆ Save"; }); },
 });
